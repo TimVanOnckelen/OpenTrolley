@@ -1,0 +1,15 @@
+# Keep the Docker build context small and free of local state or secrets
+.git
+.github
+.vscode
+.idea
+**/node_modules
+**/dist
+**/build
+**/coverage
+**/test-results
+**/playwright-report
+**/*.log
+.env
+.env.*
+!.env.example

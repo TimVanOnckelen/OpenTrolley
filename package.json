@@ -1,0 +1,50 @@
+{
+  "name": "opentrolley",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Private, self-hosted collaborative household shopping lists.",
+  "license": "MIT",
+  "engines": {
+    "node": "^20.19.0 || ^22.13.0 || >=24.0.0"
+  },
+  "workspaces": [
+    "backend",
+    "backend/admin",
+    "web",
+    "mobile",
+    "packages/api-client",
+    "packages/design-tokens",
+    "packages/ui",
+    "packages/catalog",
+    "packages/sync",
+    "e2e",
+    "docs"
+  ],
+  "scripts": {
+    "generate": "npm run generate --workspaces --if-present",
+    "generate:check": "npm run generate:check --workspaces --if-present",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "check": "npm run generate:check && npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build",
+    "db:dev:up": "docker compose up -d --wait db",
+    "db:dev:down": "docker compose down",
+    "db:dev:reset": "docker compose down --volumes",
+    "db:test:up": "docker compose -f docker-compose.test.yml up -d --wait test-db",
+    "db:test:down": "docker compose -f docker-compose.test.yml down",
+    "db:test:reset": "docker compose -f docker-compose.test.yml down --volumes"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.4",
+    "eslint": "^10.16.0",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.2",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^4.1.12"
+  }
+}

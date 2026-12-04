@@ -1,0 +1,11 @@
+node_modules
+dist
+build
+coverage
+test-results
+playwright-report
+package-lock.json
+.vscode
+packages/api-client/src/generated
+# Kept verbatim as the product specification; not reformatted.
+docs/SPEC.md

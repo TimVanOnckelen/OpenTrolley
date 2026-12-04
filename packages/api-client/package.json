@@ -1,0 +1,27 @@
+{
+  "name": "@opentrolley/api-client",
+  "version": "0.0.0",
+  "description": "Generated OpenAPI TypeScript types and typed client for the OpenTrolley REST API.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "openapi"
+  ],
+  "scripts": {
+    "generate": "node scripts/generate-schema.mjs",
+    "generate:check": "node scripts/generate-schema.mjs --check",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --dir src"
+  },
+  "dependencies": {
+    "openapi-fetch": "^0.17.0"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0"
+  }
+}

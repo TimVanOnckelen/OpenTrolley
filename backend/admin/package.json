@@ -1,0 +1,14 @@
+{
+  "name": "@opentrolley/backend-admin",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Administration UI served by the OpenTrolley application at /admin (placeholder).",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --dir src"
+  }
+}
