@@ -46,6 +46,8 @@ interface AppContextValue {
   ready: boolean;
   theme: Theme;
   prefs: Prefs;
+  /** Effective UI locale (preference or device). */
+  locale: Locale;
   setPrefs(next: Partial<Prefs>): Promise<void>;
   t: Translator;
   profiles: readonly ServerProfile[];
@@ -156,6 +158,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ready,
     theme,
     prefs,
+    locale,
     t,
     async setPrefs(next) {
       const merged = { ...prefs, ...next };

@@ -18,13 +18,14 @@ Quality gates: `npm run typecheck -w @opentrolley/mobile` (also the `build` scri
 
 ## Architecture
 
-| Area              | Location                           | Notes                                                                                                          |
-| ----------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Pure logic        | `mobile/src/core/*`                | URL validation, QR parsing, profile store, namespacing, health probe, token manager, API wiring, i18n (tested) |
-| Platform adapters | `mobile/src/platform/storage.ts`   | `expo-secure-store` (secrets) and AsyncStorage (non-secret data)                                               |
-| State/context     | `mobile/src/state/AppProvider.tsx` | Active profile, per-profile API/token runtime, theme and language preferences                                  |
-| UI and routes     | `mobile/src/ui`, `mobile/app`      | Tabs (Lists, Settings), `server`, `scan`, `login`, `sessions`                                                  |
-| Theme             | `mobile/src/theme/tokens.ts`       | Light/dark/system; single adapter point for `@opentrolley/design-tokens/native`                                |
+| Area              | Location                                                                | Notes                                                                                                                     |
+| ----------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Pure logic        | `mobile/src/core/*`                                                     | URL validation, QR parsing, profile store, namespacing, health probe, token manager, API wiring, i18n (tested)            |
+| Platform adapters | `mobile/src/platform/storage.ts`                                        | `expo-secure-store` (secrets) and AsyncStorage (non-secret data)                                                          |
+| State/context     | `mobile/src/state/AppProvider.tsx`                                      | Active profile, per-profile API/token runtime, theme and language preferences                                             |
+| UI and routes     | `mobile/src/ui`, `mobile/app`                                           | Tabs (Lists, Activity, Settings), `server`, `scan`, `login`, `sessions`, `list/[id]` (+ `shop`, `activity`, `categories`) |
+| Data access       | `mobile/src/core/repository.ts`, `restRepository.ts`, `mobile/src/data` | `ListsRepository` interface, REST implementation, TanStack Query hooks with optimistic updates (see below)                |
+| Theme             | `mobile/src/theme/tokens.ts`                                            | Light/dark/system; single adapter point for `@opentrolley/design-tokens/native`                                           |
 
 ### Server profiles
 
@@ -61,6 +62,18 @@ Endpoints assumed by the mobile client (declared locally in `mobile/src/core/api
 | `GET /api/v1/auth/sessions`         | -                                                    | `{ sessions: [{ id, deviceName, createdAt, lastUsedAt, current }] }`          |
 | `DELETE /api/v1/auth/sessions/{id}` | -                                                    | `204`                                                                         |
 
+## Lists, items and shopping (OT-019)
+
+Screens only talk to the `ListsRepository` interface (`mobile/src/core/repository.ts`) through the hooks in `mobile/src/data/hooks.ts`. Today it is implemented over REST (`restRepository.ts`, bearer client of the active profile). The offline layer (issue #20: SQLite + outbox) replaces the implementation in `DataProvider` without touching screens. The query cache is recreated per server and per sign-in, so data never leaks between servers or accounts.
+
+- **Lists tab**: active/archived, create, rename, move up/down reorder, archive (undo), delete (confirm + undo). Viewers get a read-only notice and no mutating controls.
+- **List detail** (`app/list/[id]`): quick add with debounced server suggestions merged with instant on-device catalog hits (`core/suggestions.ts`), favorites/recents chips, the equivalent-item (409) merge/duplicate dialog (`core/duplicate.ts`), inline quantity +/-, check with haptics, category-grouped or flat view, item reorder with move up/down buttons (accessible alternative to drag), item editor bottom sheet, completed section (tap to restore, clear completed with undo), per-list category order screen.
+- **Shopping mode** (`list/[id]/shop`): large targets, unchecked items first in category order, recently completed, 5 s polling, optional keep-awake switch (`expo-keep-awake`, released on leaving).
+- **Activity** (tab and per list): cursor pagination (infinite scroll plus a "Load more" button).
+- Catalog icons are original SVGs from `@opentrolley/catalog`, rendered with `react-native-svg` (`SvgXml`); they are decorative (hidden from screen readers).
+- `@opentrolley/catalog` and `@opentrolley/sync` are consumed from source via `tsconfig` paths, the Vitest aliases and the Metro resolver in `metro.config.js`. `npx expo export --platform android` bundles successfully.
+- Pure logic with Vitest tests: `core/items.ts` (grouping, sorting, placement, quantity stepping), `core/suggestions.ts`, `core/duplicate.ts`, `core/activity.ts`, `core/restRepository.ts` (error mapping).
+
 ## Setup QR format
 
 ```
@@ -90,9 +103,28 @@ The acceptance criterion "iOS and Android critical onboarding/authentication flo
 11. **Accessibility**: VoiceOver/TalkBack read button and field labels; error/warning notices are announced and include a text marker, not only colour; touch targets >= 48dp; large font sizes do not clip.
 12. Record device model, OS version, build type and any deviations in the OT-018 issue.
 
+## Real-device manual test checklist (OT-019 acceptance)
+
+Run on one physical iPhone and one Android phone against a server with an owner and a viewer account (HTTPS):
+
+1. **Lists**: create a list, rename it, reorder two lists with the arrow buttons, archive (Undo restores) and restore from the Archived tab, delete (confirmation, Undo restores). Pull to refresh works. Server unreachable -> error state with retry.
+2. **Quick add**: type `2 kg apples` -> suggestions with icons appear after a short pause; tap one -> item added with quantity/unit and a success snackbar; repeat the same -> equivalent-item dialog offers merge/separate; try a different unit -> only "Add as separate item". Dutch locale: `melk`, `2 stuks tomaten` and typos match like the PWA. Favorites/recents chips show when the field is empty.
+3. **Item row**: check/uncheck gives haptic feedback and moves the item to Completed; `-`/`+` change the quantity (never below 1); the row shows "Saving" briefly; turning on airplane mode and checking an item rolls back with an error snackbar.
+4. **Editor sheet**: open an item, change name, quantity (comma and dot), unit, category, note, icon; save. Add to favorites. Delete -> Undo restores. Keyboard never hides the focused field; sheet respects the home indicator.
+5. **Completed**: tap a completed item to put it back; Clear completed shows a count and Undo restores all.
+6. **View**: By category follows the list's category order; Flat shows manual order; Reorder items uses move up/down and persists after reload. Category order screen: move categories, "Reset to household order".
+7. **Shopping mode**: large rows, unchecked first by category, recently completed at the bottom; progress text updates; toggling Keep screen on stops auto-lock and releases when leaving the screen; changes from another device appear within ~5 s.
+8. **Activity**: tab and per-list feed show localized sentences; scrolling to the end loads the next page; "Load more" works; unknown actions show a generic line.
+9. **Viewer account**: all lists show the read-only notice; no create/rename/delete/quick add/check/quantity controls; shopping mode is read-only; editor opens read-only.
+10. **Archived list**: shows the archived notice and no editing controls.
+11. **Accessibility/appearance**: VoiceOver/TalkBack announce checkbox state, +/- labels with item names, snackbar messages; with the largest system font and display size nothing is clipped and rows grow; Reduce Motion disables sheet slide animations; light, dark and system themes are legible; landscape keeps content inside safe areas.
+12. **Servers**: switch to another server profile -> lists/items of the previous server never appear.
+
 ## Known gaps / follow-ups
 
 - Auth endpoints are typed locally until the OpenAPI contract and generated client include them; `apiVersion`/`version` in the health response are optional and should be added by the backend.
 - Colours live in `mobile/src/theme/tokens.ts` until `@opentrolley/design-tokens/native` is available.
-- Lists, sync (SQLite outbox), catalog cache and push registration reuse the namespaced storage interfaces and arrive in later issues.
+- Offline sync (SQLite outbox, issue #20), catalog cache and push registration reuse the namespaced storage interfaces and arrive in later issues. List/item screens need a connection for now (failed changes roll back with an error).
+- Item and list reordering uses move up/down buttons; long-press drag (needs `react-native-reanimated`) is not implemented.
+- Realtime (WebSocket) updates are not wired yet: shopping mode polls every 5 s and the list detail every 15 s.
 - OIDC sign-in on mobile is not part of this issue.

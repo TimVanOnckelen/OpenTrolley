@@ -1,3 +1,5 @@
+import { listsEn, listsNl } from "./i18n.lists";
+
 export const LOCALES = ["en", "nl"] as const;
 export type Locale = (typeof LOCALES)[number];
 
@@ -12,8 +14,7 @@ const en = {
   "common.continue": "Continue",
   "lists.title": "Lists",
   "lists.empty.title": "No lists yet",
-  "lists.empty.body":
-    "Your shopping lists will appear here once sync is available.",
+  "lists.empty.body": "Create a list to start planning your shopping.",
   "lists.signedOut.title": "Sign in to see your lists",
   "lists.noServer.title": "Connect to a server",
   "lists.noServer.body": "Add your OpenTrolley server to get started.",
@@ -102,6 +103,7 @@ const en = {
   "sessions.unknownDevice": "Unknown device",
   "sessions.lastUsed": "Last used {date}",
   "sessions.empty": "No other sessions.",
+  ...listsEn,
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -117,8 +119,7 @@ const nl: Record<MessageKey, string> = {
   "common.continue": "Doorgaan",
   "lists.title": "Lijsten",
   "lists.empty.title": "Nog geen lijsten",
-  "lists.empty.body":
-    "Je boodschappenlijstjes verschijnen hier zodra synchronisatie beschikbaar is.",
+  "lists.empty.body": "Maak een lijst om je boodschappen te plannen.",
   "lists.signedOut.title": "Meld je aan om je lijsten te zien",
   "lists.noServer.title": "Verbind met een server",
   "lists.noServer.body": "Voeg je OpenTrolley-server toe om te beginnen.",
@@ -209,6 +210,7 @@ const nl: Record<MessageKey, string> = {
   "sessions.unknownDevice": "Onbekend apparaat",
   "sessions.lastUsed": "Laatst gebruikt {date}",
   "sessions.empty": "Geen andere sessies.",
+  ...listsNl,
 };
 
 export const dictionaries: Record<Locale, Record<MessageKey, string>> = {
@@ -239,4 +241,15 @@ export function createTranslator(locale: Locale): Translator {
         )
       : template;
   };
+}
+
+/** Picks the `.one` / `.other` variant of a plural message key for `count`. */
+export function pluralKey<B extends string>(
+  locale: Locale,
+  base: B,
+  count: number,
+): `${B}.one` | `${B}.other` {
+  return new Intl.PluralRules(locale).select(count) === "one"
+    ? `${base}.one`
+    : `${base}.other`;
 }
