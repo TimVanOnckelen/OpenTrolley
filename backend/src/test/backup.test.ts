@@ -18,7 +18,9 @@ import {
   createTestApp,
   json,
   migrateTestDatabase,
+  assertTestDatabase,
   resetDatabase,
+  setupBody,
 } from "./helpers.js";
 
 const NEW_PASSWORD = "a brand new passphrase 42";
@@ -70,6 +72,25 @@ describe("backup format (unit)", () => {
     );
   });
 
+  it("refuses absurdly deep JSON instead of overflowing the stack", () => {
+    let nested: unknown = 1;
+    for (let i = 0; i < 5000; i++) nested = [nested];
+    expect(() => canonicalJson(nested)).toThrow(/nested too deeply/);
+  });
+
+  it("only resets databases that look like test databases", () => {
+    expect(() =>
+      assertTestDatabase("postgresql://u:p@h:5432/ot_x"),
+    ).not.toThrow();
+    expect(() =>
+      assertTestDatabase("postgresql://u:p@h:5432/opentrolley_test"),
+    ).not.toThrow();
+    expect(() =>
+      assertTestDatabase("postgresql://u:p@h:5432/opentrolley"),
+    ).toThrow(/Refusing/);
+    expect(() => assertTestDatabase(undefined)).toThrow(/Refusing/);
+  });
+
   it("encrypts with AES-256-GCM and rejects wrong passphrases and tampering", async () => {
     const envelope = await encryptBackup(
       '{"hello":"world"}',
@@ -89,6 +110,13 @@ describe("backup format (unit)", () => {
         "correct passphrase",
       ),
     ).rejects.toThrow(/wrong passphrase/);
+    // A truncated GCM tag must not be accepted (tag-length forgery).
+    await expect(
+      decryptBackup(
+        { ...envelope, tag: envelope.tag.slice(0, 8) },
+        "correct passphrase",
+      ),
+    ).rejects.toThrow(/invalid/);
     // Hostile KDF parameters are refused before any key derivation.
     await expect(
       decryptBackup(
@@ -620,6 +648,30 @@ describe.skipIf(!TEST_DATABASE_URL)(
         passphrase: "hunter2 hunter2",
       });
       expect(summary.counts.items).toBe(4);
+    });
+
+    it("lets exactly one of two concurrent restore/setup requests win", async () => {
+      const doc = json(await exportFile());
+      await resetDatabase();
+      const [a, b] = await Promise.all([
+        app.inject({
+          method: "POST",
+          url: "/api/v1/setup/restore",
+          payload: { backup: doc, ownerPassword: NEW_PASSWORD },
+        }),
+        app.inject({
+          method: "POST",
+          url: "/api/v1/setup",
+          payload: setupBody(),
+        }),
+      ]);
+      const codes = [a.statusCode, b.statusCode].sort();
+      expect(codes[0]).toBeLessThan(300);
+      expect(codes[1]).toBe(409);
+      expect(await app.prisma.household.count()).toBe(1);
+      expect(
+        await app.prisma.membership.count({ where: { role: "owner" } }),
+      ).toBe(1);
     });
 
     it("bounds malformed and oversized uploads", async () => {

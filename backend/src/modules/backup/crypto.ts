@@ -14,8 +14,8 @@ import { ENCRYPTED_FORMAT, backupError } from "./format.js";
 const SCRYPT = { N: 32768, r: 8, p: 1 } as const;
 // Upper bounds accepted when decrypting, so a hostile envelope cannot demand
 // absurd memory/CPU from the KDF.
-const SCRYPT_MAX = { N: 1 << 17, r: 16, p: 4 } as const;
-const SCRYPT_MAXMEM = 256 * 1024 * 1024;
+const SCRYPT_MAX = { N: 1 << 16, r: 8, p: 2 } as const;
+const SCRYPT_MAXMEM = 128 * 1024 * 1024;
 
 function deriveKey(
   passphrase: string,
@@ -128,19 +128,23 @@ export async function decryptBackup(
     );
   }
   const envelope = parsed.data;
+  const salt = Buffer.from(envelope.kdfParams.salt, "base64");
+  const iv = Buffer.from(envelope.iv, "base64");
+  const tag = Buffer.from(envelope.tag, "base64");
+  // Reject truncated GCM tags (tag-length forgery) and odd nonce/salt sizes.
+  if (salt.length < 8 || iv.length !== 12 || tag.length !== 16) {
+    throw backupError(
+      "backup_invalid",
+      "The encrypted backup header is invalid.",
+    );
+  }
   try {
-    const key = await deriveKey(
-      passphrase,
-      Buffer.from(envelope.kdfParams.salt, "base64"),
-      envelope.kdfParams,
-    );
-    const decipher = createDecipheriv(
-      "aes-256-gcm",
-      key,
-      Buffer.from(envelope.iv, "base64"),
-    );
+    const key = await deriveKey(passphrase, salt, envelope.kdfParams);
+    const decipher = createDecipheriv("aes-256-gcm", key, iv, {
+      authTagLength: 16,
+    });
     decipher.setAAD(aad(envelope));
-    decipher.setAuthTag(Buffer.from(envelope.tag, "base64"));
+    decipher.setAuthTag(tag);
     return Buffer.concat([
       decipher.update(Buffer.from(envelope.ciphertext, "base64")),
       decipher.final(),

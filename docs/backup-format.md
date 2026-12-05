@@ -30,6 +30,11 @@ migratable by hand (SPEC DATA-08). Create it with the admin UI (owner only), the
   keys sorted alphabetically (recursively), no whitespace, and the usual JSON string/number
   escaping. Any edit to the file, including the header, invalidates it. If you hand-edit a
   backup, recompute the checksum.
+- The checksum detects accidental corruption only; it is **integrity, not authenticity**: anyone
+  can edit a file and recompute it. Only passphrase-encrypted backups (AES-256-GCM,
+  authenticated) detect deliberate tampering. Restore also caps JSON nesting depth (32), runs
+  one restore at a time, and rejects truncated GCM tags and oversized scrypt parameters
+  (N<=65536, r<=8, p<=2).
 
 ## `data`
 
