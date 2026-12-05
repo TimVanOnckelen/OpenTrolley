@@ -8,6 +8,7 @@ import { PrismaClient } from "@prisma/client";
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
 
 import { buildApp } from "../app.js";
+import type { PushProviders } from "../modules/notifications/providers.js";
 import { loadConfig, type Config } from "../config.js";
 
 export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
@@ -66,9 +67,11 @@ export function testConfig(overrides: Record<string, string> = {}): Config {
 export async function createTestApp(
   overrides: Record<string, string> = {},
   logStream?: NodeJS.WritableStream,
+  pushProviders?: PushProviders,
 ): Promise<FastifyInstance> {
   const app = await buildApp({
     config: testConfig(overrides),
+    ...(pushProviders ? { pushProviders } : {}),
     logger: logStream ? true : false,
     ...(logStream ? { logStream } : {}),
   });

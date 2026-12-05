@@ -312,6 +312,10 @@ export async function oidcRoutes(app: FastifyInstance): Promise<void> {
         user = result.user;
         membership = result.membership;
         issued = result.session;
+        app.events.emit("member.joined", {
+          householdId: membership.householdId,
+          userId: user.id,
+        });
       } catch (err) {
         const code = (err as { code?: string }).code;
         if (code === "email_taken") {

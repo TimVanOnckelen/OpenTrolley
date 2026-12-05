@@ -237,7 +237,7 @@ export async function redeemInvitationLocal(
   // Cheap pre-check so an obviously dead token never costs an Argon2 hash.
   await previewInvitation(app.prisma, input.token);
   const passwordHash = await hashPassword(input.password);
-  return app.prisma.$transaction(async (tx) => {
+  const result = await app.prisma.$transaction(async (tx) => {
     const invite = await consumeInvitation(tx, hashToken(input.token));
     const { user, membership } = await provisionMember(tx, invite, {
       email,
@@ -247,4 +247,9 @@ export async function redeemInvitationLocal(
     const issued = await issueSession(app, tx, user.id, input.client, meta);
     return { user, membership, issued };
   });
+  app.events.emit("member.joined", {
+    householdId: result.membership.householdId,
+    userId: result.user.id,
+  });
+  return result;
 }

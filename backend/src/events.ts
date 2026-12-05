@@ -14,6 +14,8 @@ export type AppEvents = {
    * re-authenticate. `sessionId` narrows it to one session when known.
    */
   "access.changed": { userId: string; sessionId?: string };
+  /** A new member joined a household (invitation redeemed). */
+  "member.joined": { householdId: string; userId: string };
 };
 
 export type EventName = keyof AppEvents;

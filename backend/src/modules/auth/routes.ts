@@ -16,6 +16,7 @@ import {
   revokeSession,
   sessionCookieName,
 } from "./service.js";
+import { removePushRegistrations } from "../notifications/registrations.js";
 import { csrfTokenFor } from "./tokens.js";
 
 const clientSchema = z.enum(["web", "mobile"]).default("web");
@@ -302,6 +303,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         where: { userId, revokedAt: null },
         data: { revokedAt: new Date(), revokedReason: "admin_revoked" },
       });
+      await removePushRegistrations(app.prisma, { userId });
       app.events.emit("access.changed", { userId });
       return { revoked: result.count };
     },

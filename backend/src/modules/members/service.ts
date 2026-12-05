@@ -2,6 +2,7 @@ import type { Membership, Prisma, Role, User } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 
 import { errors } from "../../errors.js";
+import { removePushRegistrations } from "../notifications/registrations.js";
 import { canGrantRole, canManageMember } from "../auth/policy.js";
 import type { AuthContext } from "../auth/service.js";
 
@@ -125,7 +126,7 @@ export async function setMemberDisabled(
     });
     if (disabled) {
       // AUTH-10: disabling revokes sessions but keeps authorship history.
-      // (Push registrations are revoked here too once they exist, OT-015.)
+      await removePushRegistrations(tx, { userId });
       await tx.session.updateMany({
         where: { userId, revokedAt: null },
         data: { revokedAt: now, revokedReason: REVOKED_REASON_DISABLED },
@@ -153,6 +154,7 @@ export async function removeMembership(
       where: { userId: membership.userId, revokedAt: null },
       data: { revokedAt: now, revokedReason: "membership_removed" },
     });
+    await removePushRegistrations(tx, { userId: membership.userId });
     await tx.recoveryGrant.updateMany({
       where: { userId: membership.userId, usedAt: null, revokedAt: null },
       data: { revokedAt: now },

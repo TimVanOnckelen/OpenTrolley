@@ -177,9 +177,17 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
           webPushConfigured: await isConfigured(prisma, app.config, [
             "push.vapidPublicKey",
             "push.vapidPrivateKey",
-            "push.vapidSubject",
           ]),
           expoConfigured: isSet("push.expoAccessToken"),
+          enabled: app.config.notifications.enabled,
+          webSubscriptions: await prisma.webPushSubscription.count(),
+          expoRegistrations: await prisma.expoPushRegistration.count(),
+          pendingDeliveries: await prisma.notificationDelivery.count({
+            where: { status: { in: ["pending", "sending"] } },
+          }),
+          failedDeliveries: await prisma.notificationDelivery.count({
+            where: { status: "failed" },
+          }),
         },
         retention: await getRetention(prisma, app.config),
       };

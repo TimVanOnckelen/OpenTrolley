@@ -24,6 +24,8 @@ async function main(): Promise<void> {
     ? await startScheduler(app)
     : () => undefined;
 
+  await app.notifications.start();
+
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
     if (shuttingDown) return;

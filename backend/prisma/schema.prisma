@@ -45,23 +45,26 @@ model Household {
 }
 
 model User {
-  id                   String             @id @default(uuid()) @db.Uuid
+  id                     String                  @id @default(uuid()) @db.Uuid
   /// Lower-cased, trimmed email; the unique sign-in identifier.
-  email                String             @unique
-  displayName          String
+  email                  String                  @unique
+  displayName            String
   /// Argon2id PHC string. Null for accounts that only use an external identity.
-  passwordHash         String?
+  passwordHash           String?
   /// Set when an administrator disables the account (history is preserved).
-  disabledAt           DateTime?          @db.Timestamptz(3)
-  createdAt            DateTime           @default(now()) @db.Timestamptz(3)
-  updatedAt            DateTime           @updatedAt @db.Timestamptz(3)
-  memberships          Membership[]
-  sessions             Session[]
-  externalIdentities   ExternalIdentity[]
-  createdInvitations   Invitation[]       @relation("InvitationCreator")
-  recoveryGrants       RecoveryGrant[]    @relation("RecoveryTarget")
-  issuedRecoveryGrants RecoveryGrant[]    @relation("RecoveryIssuer")
-  oidcLoginStates      OidcLoginState[]
+  disabledAt             DateTime?               @db.Timestamptz(3)
+  createdAt              DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime                @updatedAt @db.Timestamptz(3)
+  memberships            Membership[]
+  sessions               Session[]
+  externalIdentities     ExternalIdentity[]
+  createdInvitations     Invitation[]            @relation("InvitationCreator")
+  recoveryGrants         RecoveryGrant[]         @relation("RecoveryTarget")
+  issuedRecoveryGrants   RecoveryGrant[]         @relation("RecoveryIssuer")
+  oidcLoginStates        OidcLoginState[]
+  notificationPreference NotificationPreference?
+  webPushSubscriptions   WebPushSubscription[]
+  expoRegistrations      ExpoPushRegistration[]
 
   @@map("users")
 }
@@ -85,24 +88,26 @@ model Membership {
 /// Web sessions use `tokenHash` as the cookie token. Mobile sessions use it as
 /// the short-lived access token and additionally hold a rotating refresh token.
 model Session {
-  id                       String      @id @default(uuid()) @db.Uuid
-  userId                   String      @db.Uuid
+  id                       String                 @id @default(uuid()) @db.Uuid
+  userId                   String                 @db.Uuid
   kind                     SessionKind
-  tokenHash                String      @unique
+  tokenHash                String                 @unique
   /// Access-token expiry (mobile) or absolute session expiry (web).
-  expiresAt                DateTime    @db.Timestamptz(3)
-  refreshTokenHash         String?     @unique
-  refreshExpiresAt         DateTime?   @db.Timestamptz(3)
+  expiresAt                DateTime               @db.Timestamptz(3)
+  refreshTokenHash         String?                @unique
+  refreshExpiresAt         DateTime?              @db.Timestamptz(3)
   /// Hash of the previously rotated refresh token, kept for reuse detection.
-  previousRefreshTokenHash String?     @unique
+  previousRefreshTokenHash String?                @unique
   deviceName               String?
   userAgent                String?
   ipAddress                String?
-  createdAt                DateTime    @default(now()) @db.Timestamptz(3)
-  lastUsedAt               DateTime    @default(now()) @db.Timestamptz(3)
-  revokedAt                DateTime?   @db.Timestamptz(3)
+  createdAt                DateTime               @default(now()) @db.Timestamptz(3)
+  lastUsedAt               DateTime               @default(now()) @db.Timestamptz(3)
+  revokedAt                DateTime?              @db.Timestamptz(3)
   revokedReason            String?
-  user                     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                     User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  webPushSubscriptions     WebPushSubscription[]
+  expoRegistrations        ExpoPushRegistration[]
 
   @@index([userId])
   @@map("sessions")
@@ -420,4 +425,107 @@ model JobRun {
 
   @@index([name, startedAt])
   @@map("job_runs")
+}
+
+// ---------------------------------------------------------------------------
+// Notifications and push (OT-021, OT-022)
+// ---------------------------------------------------------------------------
+
+/// One row per user (created on first write). Absent row = defaults (all on).
+model NotificationPreference {
+  userId       String   @id @db.Uuid
+  /// Global switch; false silences every channel for this user.
+  enabled      Boolean  @default(true)
+  /// Per event type overrides, e.g. {"item_added": false}. Missing = enabled.
+  events       Json     @default("{}")
+  /// Include item names in push bodies (default: counts only).
+  includeNames Boolean  @default(false)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+/// Web Push subscription of one browser session. Bound to the creating session
+/// so revoking the session (or disabling the user) removes it (AUTH-10).
+model WebPushSubscription {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @db.Uuid
+  sessionId     String    @db.Uuid
+  /// Capability URL of the push service; treated as a secret, never logged.
+  endpoint      String    @unique
+  p256dh        String
+  auth          String
+  userAgent     String?
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  lastSuccessAt DateTime? @db.Timestamptz(3)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session       Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sessionId])
+  @@map("web_push_subscriptions")
+}
+
+/// Expo push token of one device for this server (each server profile is its
+/// own database, so tokens are naturally per profile; NOTIFY-06).
+model ExpoPushRegistration {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  sessionId String   @db.Uuid
+  deviceId  String
+  token     String   @unique
+  platform  String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceId])
+  @@index([sessionId])
+  @@map("expo_push_registrations")
+}
+
+/// Outbox + debounce buffer: one pending row per (user, list) collapses all
+/// related changes inside the window into a single notification.
+model NotificationDelivery {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  householdId String    @db.Uuid
+  listId      String?   @db.Uuid
+  listName    String
+  /// "pending" | "sending" | "sent" | "failed" | "skipped"
+  status      String    @default("pending")
+  /// Counts per event type plus a few item names (only when the user opted in).
+  summary     Json      @default("{}")
+  attempts    Int       @default(0)
+  dueAt       DateTime  @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  sentAt      DateTime? @db.Timestamptz(3)
+  lastError   String?
+
+  @@index([status, dueAt])
+  @@index([userId, listId, status])
+  @@map("notification_deliveries")
+}
+
+/// Per-household position in the activity log up to which notifications were
+/// derived, so restarts neither lose nor repeat events.
+model NotificationCursor {
+  householdId String   @id @db.Uuid
+  lastSeq     BigInt
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@map("notification_cursors")
+}
+
+/// Expo push tickets awaiting their receipt (NOTIFY-07).
+model ExpoPushTicket {
+  ticketId       String   @id
+  registrationId String   @db.Uuid
+  checkAfter     DateTime @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([checkAfter])
+  @@map("expo_push_tickets")
 }

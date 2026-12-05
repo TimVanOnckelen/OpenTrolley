@@ -10,6 +10,7 @@ import type {
 import type { FastifyInstance, FastifyRequest } from "fastify";
 
 import type { Config } from "../../config.js";
+import { removePushRegistrations } from "../notifications/registrations.js";
 import { errors } from "../../errors.js";
 import { seedCategories } from "../categories/service.js";
 import { hashPassword, validatePassword, verifyPassword } from "./password.js";
@@ -325,11 +326,13 @@ export async function revokeSession(
     where: { ...where, revokedAt: null },
     data: { revokedAt: new Date(), revokedReason: reason },
   });
-  if (result.count > 0)
+  if (result.count > 0) {
+    await removePushRegistrations(app.prisma, { sessionId: where.id });
     app.events.emit("access.changed", {
       userId: where.userId ?? "",
       sessionId: where.id,
     });
+  }
   return result.count > 0;
 }
 

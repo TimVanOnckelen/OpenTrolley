@@ -78,6 +78,13 @@ const envSchema = z.object({
   /** Max inbound client messages per connection per 10 seconds. */
   WS_MESSAGE_LIMIT: z.coerce.number().int().min(1).default(30),
   JOBS_ENABLED: boolString.default(true),
+  /** "false" turns the whole notification pipeline and push sending off. */
+  NOTIFICATIONS_ENABLED: boolString.default(true),
+  /** Related changes to one list collapse into one notification per window. */
+  NOTIFY_DEBOUNCE_SECONDS: z.coerce.number().min(0).max(3600).default(60),
+  NOTIFY_WORKER_INTERVAL_SECONDS: z.coerce.number().positive().default(5),
+  NOTIFY_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(5),
+  PUSH_MAX_REGISTRATIONS_PER_USER: z.coerce.number().int().min(1).default(10),
   LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   LOGIN_RATE_LIMIT_WINDOW_SECONDS: z.coerce
     .number()
@@ -127,6 +134,13 @@ export type Config = {
     revalidateMs: number;
     authTimeoutMs: number;
     messageLimit: number;
+  };
+  notifications: {
+    enabled: boolean;
+    debounceMs: number;
+    workerIntervalMs: number;
+    maxAttempts: number;
+    maxRegistrationsPerUser: number;
   };
   /** Present only when OIDC is fully configured. */
   oidc: OidcConfig | undefined;
@@ -222,6 +236,13 @@ export function loadConfig(
       revalidateMs: e.WS_REVALIDATE_SECONDS * 1000,
       authTimeoutMs: e.WS_AUTH_TIMEOUT_SECONDS * 1000,
       messageLimit: e.WS_MESSAGE_LIMIT,
+    },
+    notifications: {
+      enabled: e.NOTIFICATIONS_ENABLED,
+      debounceMs: e.NOTIFY_DEBOUNCE_SECONDS * 1000,
+      workerIntervalMs: e.NOTIFY_WORKER_INTERVAL_SECONDS * 1000,
+      maxAttempts: e.NOTIFY_MAX_ATTEMPTS,
+      maxRegistrationsPerUser: e.PUSH_MAX_REGISTRATIONS_PER_USER,
     },
     oidc,
   };

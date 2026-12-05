@@ -13,6 +13,9 @@ import { authRoutes } from "./modules/auth/routes.js";
 import { categoryRoutes } from "./modules/categories/routes.js";
 import { invitationRoutes } from "./modules/invitations/routes.js";
 import { memberRoutes } from "./modules/members/routes.js";
+import { notificationRoutes } from "./modules/notifications/routes.js";
+import { NotificationService } from "./modules/notifications/service.js";
+import type { PushProviders } from "./modules/notifications/providers.js";
 import { oidcRoutes } from "./modules/oidc/routes.js";
 import { recoveryRoutes } from "./modules/recovery/routes.js";
 import { healthRoutes } from "./modules/health/routes.js";
@@ -31,12 +34,15 @@ export type BuildAppOptions = {
   logger?: boolean;
   /** Tests capture structured logs here to assert secrets are redacted. */
   logStream?: NodeJS.WritableStream;
+  /** Tests inject fake Web Push / Expo senders here. */
+  pushProviders?: PushProviders;
 };
 
 export async function buildApp({
   config,
   logger,
   logStream,
+  pushProviders,
 }: BuildAppOptions): Promise<FastifyInstance> {
   const hops = config.trustProxy;
   const app: FastifyInstance = Fastify({
@@ -93,6 +99,17 @@ export async function buildApp({
   );
   app.decorate("events", events);
   registerEventBus(app.prisma, events);
+  const notifications = new NotificationService(
+    app.prisma,
+    config,
+    app.log,
+    pushProviders,
+  );
+  app.decorate("notifications", notifications);
+  notifications.subscribe(events);
+  app.addHook("onClose", async () => {
+    await notifications.stop();
+  });
 
   // API responses carry tokens and per-user data: never let browsers or
   // intermediaries cache them.
@@ -143,6 +160,7 @@ export async function buildApp({
   await app.register(memberRoutes);
   await app.register(recoveryRoutes);
   await app.register(oidcRoutes);
+  await app.register(notificationRoutes);
   await app.register(syncRoutes);
   await registerWebSocket(app);
   await app.register(adminRoutes);
