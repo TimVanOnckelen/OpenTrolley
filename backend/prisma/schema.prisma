@@ -1,0 +1,102 @@
+// OpenTrolley database schema. Later issues extend this file with lists,
+// items, invitations, sync events and so on; every household-owned table must
+// carry a householdId so queries stay household-scoped (SPEC 7.3).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  owner
+  admin
+  editor
+  viewer
+}
+
+enum SessionKind {
+  web
+  mobile
+}
+
+/// Singleton row (id = 1, enforced by a CHECK constraint in the migration).
+/// Inserting it is the atomic "claim" of a fresh server during first-run setup.
+model ServerState {
+  id               Int      @id @default(1)
+  setupCompletedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@map("server_state")
+}
+
+model Household {
+  id          String       @id @default(uuid()) @db.Uuid
+  name        String
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
+  memberships Membership[]
+
+  @@map("households")
+}
+
+model User {
+  id           String       @id @default(uuid()) @db.Uuid
+  /// Lower-cased, trimmed email; the unique sign-in identifier.
+  email        String       @unique
+  displayName  String
+  /// Argon2id PHC string. Null for accounts that only use an external identity.
+  passwordHash String?
+  /// Set when an administrator disables the account (history is preserved).
+  disabledAt   DateTime?    @db.Timestamptz(3)
+  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
+  memberships  Membership[]
+  sessions     Session[]
+
+  @@map("users")
+}
+
+model Membership {
+  id          String    @id @default(uuid()) @db.Uuid
+  householdId String    @db.Uuid
+  userId      String    @db.Uuid
+  role        Role
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([householdId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+/// A signed-in device/browser. Only SHA-256 hashes of tokens are stored.
+/// Web sessions use `tokenHash` as the cookie token. Mobile sessions use it as
+/// the short-lived access token and additionally hold a rotating refresh token.
+model Session {
+  id                       String      @id @default(uuid()) @db.Uuid
+  userId                   String      @db.Uuid
+  kind                     SessionKind
+  tokenHash                String      @unique
+  /// Access-token expiry (mobile) or absolute session expiry (web).
+  expiresAt                DateTime    @db.Timestamptz(3)
+  refreshTokenHash         String?     @unique
+  refreshExpiresAt         DateTime?   @db.Timestamptz(3)
+  /// Hash of the previously rotated refresh token, kept for reuse detection.
+  previousRefreshTokenHash String?     @unique
+  deviceName               String?
+  userAgent                String?
+  ipAddress                String?
+  createdAt                DateTime    @default(now()) @db.Timestamptz(3)
+  lastUsedAt               DateTime    @default(now()) @db.Timestamptz(3)
+  revokedAt                DateTime?   @db.Timestamptz(3)
+  revokedReason            String?
+  user                     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}

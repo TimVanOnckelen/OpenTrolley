@@ -1,0 +1,90 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { PrismaClient } from "@prisma/client";
+import type { FastifyInstance, LightMyRequestResponse } from "fastify";
+
+import { buildApp } from "../app.js";
+import { loadConfig, type Config } from "../config.js";
+
+export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
+
+export const SESSION_SECRET = "test-secret-test-secret-test-secret-1234";
+export const GOOD_PASSWORD = "correct horse battery staple";
+
+export function migrateTestDatabase(): void {
+  const schema = fileURLToPath(
+    new URL("../../prisma/schema.prisma", import.meta.url),
+  );
+  const prismaCli = fileURLToPath(
+    new URL("../../../node_modules/prisma/build/index.js", import.meta.url),
+  );
+  execFileSync(
+    process.execPath,
+    [prismaCli, "migrate", "deploy", "--schema", schema],
+    {
+      env: { ...process.env, DATABASE_URL: TEST_DATABASE_URL },
+      stdio: "pipe",
+    },
+  );
+}
+
+export async function resetDatabase(): Promise<void> {
+  const prisma = new PrismaClient({
+    datasources: { db: { url: TEST_DATABASE_URL! } },
+  });
+  try {
+    await prisma.$executeRawUnsafe(
+      'TRUNCATE TABLE "sessions", "memberships", "users", "households", "server_state" RESTART IDENTITY CASCADE',
+    );
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+export function testConfig(overrides: Record<string, string> = {}): Config {
+  return loadConfig({
+    NODE_ENV: "test",
+    DATABASE_URL: TEST_DATABASE_URL,
+    SESSION_SECRET,
+    DATA_DIR: mkdtempSync(join(tmpdir(), "ot-test-")),
+    WEB_DIST_DIR: "/nonexistent/web",
+    ADMIN_DIST_DIR: "/nonexistent/admin",
+    LOGIN_RATE_LIMIT_MAX: "1000",
+    ...overrides,
+  });
+}
+
+export async function createTestApp(
+  overrides: Record<string, string> = {},
+): Promise<FastifyInstance> {
+  const app = await buildApp({ config: testConfig(overrides), logger: false });
+  await app.ready();
+  return app;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function json(response: LightMyRequestResponse): any {
+  return response.json();
+}
+
+export function cookieFrom(
+  response: LightMyRequestResponse,
+  name = "ot_session",
+): string | undefined {
+  const raw = response.headers["set-cookie"];
+  const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  const entry = list.find((value) => value.startsWith(`${name}=`));
+  return entry?.split(";")[0]?.slice(name.length + 1);
+}
+
+export const setupBody = (overrides: Record<string, unknown> = {}) => ({
+  email: "owner@example.com",
+  password: GOOD_PASSWORD,
+  displayName: "Olivia Owner",
+  householdName: "The Household",
+  ...overrides,
+});

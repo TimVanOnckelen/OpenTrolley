@@ -32,6 +32,8 @@ npm run check
 | `npm run db:test:up` / `npm run db:test:down` | Start or stop the isolated test PostgreSQL (port 5433)       |
 | `npm run db:test:reset`                       | Stop the test database and delete its data                   |
 
+The dev database uses `docker-compose.dev.yml`. Backend integration tests need `TEST_DATABASE_URL` (see README).
+
 ## API contract and generated client
 
 The REST contract is `packages/api-client/openapi/openapi.yaml`. After changing it:

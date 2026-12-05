@@ -8,8 +8,10 @@ export default tseslint.config(
       "**/dist/**",
       "**/coverage/**",
       "**/node_modules/**",
+      ".claude/**",
       "packages/api-client/src/generated/**",
       "mobile/.expo/**",
+      "packages/design-tokens/css/**",
     ],
   },
   js.configs.recommended,
@@ -28,5 +30,16 @@ export default tseslint.config(
       sourceType: "commonjs",
     },
     rules: { "@typescript-eslint/no-require-imports": "off" },
+  },
+  {
+    // Browser React code (TSX is parsed by typescript-eslint; JSX needs no extra parser option).
+    files: [
+      "web/**/*.{ts,tsx}",
+      "backend/admin/**/*.{ts,tsx}",
+      "packages/ui/**/*.{ts,tsx}",
+    ],
+    languageOptions: {
+      globals: globals.browser,
+    },
   },
 );
