@@ -64,6 +64,14 @@ export class NotificationService {
   private timer: NodeJS.Timeout | undefined;
   private ticking = false;
   private lastCleanup = 0;
+  /** Optional observers (metrics); never receive identifiers or content. */
+  observers: {
+    delivery: (result: "sent" | "skipped" | "retry" | "failed") => void;
+    provider: (
+      provider: "web" | "expo",
+      result: "ok" | "gone" | "rejected" | "error",
+    ) => void;
+  } = { delivery: () => undefined, provider: () => undefined };
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -429,6 +437,7 @@ export class NotificationService {
               },
               vapid,
             );
+            this.observers.provider("web", "ok");
             await this.prisma.webPushSubscription.update({
               where: { id: sub.id },
               data: { lastSuccessAt: now },
@@ -436,6 +445,7 @@ export class NotificationService {
           } catch (error) {
             const status = errorStatus(error);
             if (status === 404 || status === 410) {
+              this.observers.provider("web", "gone");
               // The browser dropped the subscription: stop sending to it.
               await this.prisma.webPushSubscription.deleteMany({
                 where: { id: sub.id },
@@ -447,8 +457,10 @@ export class NotificationService {
               status !== 429
             ) {
               // Permanent rejection (e.g. bad VAPID): retrying cannot help.
+              this.observers.provider("web", "rejected");
               lastError = `web push rejected (${status})`;
             } else {
+              this.observers.provider("web", "error");
               failed.push(sub.id);
               lastError = `web push failed${status ? ` (${status})` : ""}`;
             }
@@ -468,6 +480,7 @@ export class NotificationService {
           const reg = expo[i]!;
           const ticket = tickets[i];
           if (ticket?.status === "ok") {
+            this.observers.provider("expo", "ok");
             await this.prisma.expoPushTicket.create({
               data: {
                 ticketId: ticket.id,
@@ -476,16 +489,21 @@ export class NotificationService {
               },
             });
           } else if (ticket?.error === "DeviceNotRegistered") {
+            this.observers.provider("expo", "gone");
             await this.prisma.expoPushRegistration.deleteMany({
               where: { id: reg.id },
             });
           } else {
+            this.observers.provider("expo", "error");
             failed.push(reg.id);
             lastError = `expo push failed${ticket?.error ? ` (${ticket.error})` : ""}`;
           }
         }
       } catch (error) {
-        for (const reg of expo) failed.push(reg.id);
+        for (const reg of expo) {
+          this.observers.provider("expo", "error");
+          failed.push(reg.id);
+        }
         lastError = "expo push request failed";
         this.log.warn({ err: error }, "expo push request failed");
       }
@@ -515,6 +533,9 @@ export class NotificationService {
   }
 
   private async mark(id: string, status: string): Promise<void> {
+    if (status === "sent" || status === "skipped") {
+      this.observers.delivery(status);
+    }
     await this.prisma.notificationDelivery.update({
       where: { id },
       data: { status, ...(status === "sent" ? { sentAt: new Date() } : {}) },
@@ -531,6 +552,7 @@ export class NotificationService {
     summary?: DeliverySummary,
   ): Promise<void> {
     if (ok) {
+      this.observers.delivery("sent");
       await this.prisma.notificationDelivery.update({
         where: { id: row.id },
         data: { status: "sent", sentAt: now, lastError: note ?? null },
@@ -541,6 +563,7 @@ export class NotificationService {
     const message = error ?? "delivery failed";
     const exhausted = attempts >= this.config.notifications.maxAttempts;
     this.log.warn({ deliveryId: row.id, attempts }, message);
+    this.observers.delivery(exhausted ? "failed" : "retry");
     await this.prisma.notificationDelivery.update({
       where: { id: row.id },
       data: {

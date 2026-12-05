@@ -33,7 +33,21 @@ export async function syncRoutes(app: FastifyInstance): Promise<void> {
       const envelope = validatePushEnvelope(request.body);
       if (!envelope.ok)
         throw errors.validation("Request validation failed.", envelope.issues);
-      return pushMutations(app.prisma, actorOf(request), envelope.value);
+      const response = await pushMutations(
+        app.prisma,
+        actorOf(request),
+        envelope.value,
+      );
+      for (const result of response.results) {
+        app.metrics.syncPushMutations.inc({
+          result: ["accepted", "conflict_resolved", "rejected"].includes(
+            result.status,
+          )
+            ? result.status
+            : "other",
+        });
+      }
+      return response;
     },
   );
 
@@ -51,12 +65,21 @@ export async function syncRoutes(app: FastifyInstance): Promise<void> {
             message: "Invalid cursor.",
           },
         ]);
-      return pullChanges(
-        app.prisma,
-        actorOf(request).householdId,
-        cursor,
-        query.limit,
-      );
+      try {
+        const response = await pullChanges(
+          app.prisma,
+          actorOf(request).householdId,
+          cursor,
+          query.limit,
+        );
+        app.metrics.syncPull.inc({ result: "ok" });
+        return response;
+      } catch (error) {
+        if ((error as { code?: string }).code === "resync_required") {
+          app.metrics.syncPull.inc({ result: "resync_required" });
+        }
+        throw error;
+      }
     },
   );
 

@@ -107,7 +107,9 @@ async function main(): Promise<number> {
       log(`${error.code}: ${error.message}`);
       if (error.details) log(JSON.stringify(error.details));
     } else {
-      log(error instanceof Error ? `${error.name}: ${error.message}` : "Failed.");
+      log(
+        error instanceof Error ? `${error.name}: ${error.message}` : "Failed.",
+      );
     }
     return 1;
   } finally {

@@ -39,7 +39,10 @@ function safeUrl(url: string | undefined): string | undefined {
   return url?.split("?")[0];
 }
 
-export function buildLoggerOptions(level: string): LoggerOptions {
+export function buildLoggerOptions(
+  level: string,
+  options: { clientIp?: boolean } = {},
+): LoggerOptions {
   return {
     level,
     redact: { paths: redactPaths, censor: "[REDACTED]" },
@@ -47,9 +50,8 @@ export function buildLoggerOptions(level: string): LoggerOptions {
       req: (request: FastifyRequest) => ({
         method: request.method,
         url: safeUrl(request.url),
-        host: request.host,
-        remoteAddress: request.ip,
-        remotePort: request.socket?.remotePort,
+        // Client IPs are personal data: opt in with LOG_CLIENT_IP=true.
+        ...(options.clientIp ? { remoteAddress: request.ip } : {}),
       }),
       // Prisma error messages embed the failing call including its argument
       // values (emails, password hashes); keep only the first line.

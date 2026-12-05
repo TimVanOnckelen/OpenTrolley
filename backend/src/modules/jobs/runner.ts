@@ -71,6 +71,17 @@ export async function runJob(
     throw errors.conflict("job_running", `Job "${name}" is already running.`);
   }
   running.add(name);
+  const timer = process.hrtime.bigint();
+  const observe = (result: "success" | "failed"): void => {
+    app.metrics.jobRuns.inc({ job: name, result });
+    app.metrics.jobDuration.observe(
+      { job: name },
+      Number(process.hrtime.bigint() - timer) / 1e9,
+    );
+    if (result === "success") {
+      app.metrics.jobLastSuccess.set({ job: name }, Date.now() / 1000);
+    }
+  };
   const run = await app.prisma.jobRun.create({
     data: { name, trigger, status: "running" },
   });
@@ -80,10 +91,12 @@ export async function runJob(
       where: { id: run.id },
       data: { status: "success", finishedAt: new Date(), counts },
     });
+    observe("success");
     app.log.info({ job: name, trigger, counts }, "job finished");
     return jobRunDto(done);
   } catch (error) {
-    app.log.error({ err: error, job: name }, "job failed");
+    observe("failed");
+    app.log.error({ err: error, job: name, trigger }, "job failed");
     const failed = await app.prisma.jobRun.update({
       where: { id: run.id },
       data: {

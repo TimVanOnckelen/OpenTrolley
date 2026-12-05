@@ -85,7 +85,10 @@ export async function collectBackup(
               orderBy: { id: "asc" },
             })
           : Promise.resolve([]),
-        tx.category.findMany({ where: { householdId }, orderBy: { id: "asc" } }),
+        tx.category.findMany({
+          where: { householdId },
+          orderBy: { id: "asc" },
+        }),
         tx.shoppingList.findMany({
           where: { householdId },
           orderBy: { id: "asc" },
@@ -98,7 +101,10 @@ export async function collectBackup(
           where: { householdId },
           orderBy: { id: "asc" },
         }),
-        tx.favorite.findMany({ where: { householdId }, orderBy: { id: "asc" } }),
+        tx.favorite.findMany({
+          where: { householdId },
+          orderBy: { id: "asc" },
+        }),
         tx.recentItem.findMany({
           where: { householdId },
           orderBy: { id: "asc" },

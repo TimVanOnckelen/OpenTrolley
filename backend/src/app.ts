@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import cookie from "@fastify/cookie";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
@@ -5,6 +7,7 @@ import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 
 import type { Config } from "./config.js";
 import { AppError } from "./errors.js";
+import { createMetrics } from "./metrics.js";
 import { EventBus } from "./events.js";
 import { buildLoggerOptions } from "./logging.js";
 import { backupRoutes } from "./modules/backup/routes.js";
@@ -20,6 +23,7 @@ import type { PushProviders } from "./modules/notifications/providers.js";
 import { oidcRoutes } from "./modules/oidc/routes.js";
 import { recoveryRoutes } from "./modules/recovery/routes.js";
 import { healthRoutes } from "./modules/health/routes.js";
+import { metricsRoute } from "./modules/health/metrics.js";
 import { syncRoutes } from "./modules/sync/routes.js";
 import { registerWebSocket } from "./modules/ws/gateway.js";
 import { registerEventBus } from "./modules/common/core.js";
@@ -28,6 +32,8 @@ import { listRoutes } from "./modules/lists/routes.js";
 import { prismaPlugin } from "./plugins/prisma.js";
 import { registerStatic } from "./plugins/static.js";
 import { resolveSessionSecret } from "./secrets.js";
+
+const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{8,64}$/;
 
 export type BuildAppOptions = {
   config: Config;
@@ -46,13 +52,25 @@ export async function buildApp({
   pushProviders,
 }: BuildAppOptions): Promise<FastifyInstance> {
   const hops = config.trustProxy;
+  const loggerFlags = { clientIp: config.logClientIp };
   const app: FastifyInstance = Fastify({
     logger:
       logger === false
         ? false
         : logStream
-          ? { ...buildLoggerOptions(config.logLevel), stream: logStream }
-          : buildLoggerOptions(config.logLevel),
+          ? {
+              ...buildLoggerOptions(config.logLevel, loggerFlags),
+              stream: logStream,
+            }
+          : buildLoggerOptions(config.logLevel, loggerFlags),
+    // Propagate a caller-supplied id (reverse proxy / client) when it is
+    // well-formed, else generate one. Logged as `reqId`, echoed as x-request-id.
+    genReqId: (request) => {
+      const given = request.headers["x-request-id"];
+      return typeof given === "string" && REQUEST_ID_PATTERN.test(given)
+        ? given
+        : randomUUID();
+    },
     // A number means "trust this many proxy hops"; lists are IPs/CIDRs.
     trustProxy:
       typeof hops === "number"
@@ -62,6 +80,10 @@ export async function buildApp({
   });
 
   app.decorate("config", config);
+  app.decorate(
+    "metrics",
+    createMetrics(() => app),
+  );
   app.decorate("sessionSecret", await resolveSessionSecret(config));
 
   await app.register(helmet, {
@@ -107,9 +129,35 @@ export async function buildApp({
     pushProviders,
   );
   app.decorate("notifications", notifications);
+  notifications.observers = {
+    delivery: (result) => app.metrics.notificationDeliveries.inc({ result }),
+    provider: (provider, result) =>
+      app.metrics.pushProvider.inc({ provider, result }),
+  };
   notifications.subscribe(events);
   app.addHook("onClose", async () => {
     await notifications.stop();
+  });
+
+  app.addHook("onRequest", async (request) => {
+    request.metricsStart = process.hrtime.bigint();
+  });
+  app.addHook("onSend", async (request, reply) => {
+    reply.header("x-request-id", request.id);
+  });
+  app.addHook("onResponse", async (request, reply) => {
+    if (request.metricsStart === undefined) return;
+    const seconds =
+      Number(process.hrtime.bigint() - request.metricsStart) / 1e9;
+    app.metrics.httpDuration.observe(
+      {
+        method: request.method,
+        // Route pattern, never the raw URL (bounded cardinality, no ids).
+        route: request.routeOptions?.url ?? "unmatched",
+        status: String(reply.statusCode),
+      },
+      seconds,
+    );
   });
 
   // API responses carry tokens and per-user data: never let browsers or
@@ -152,6 +200,7 @@ export async function buildApp({
   });
 
   await app.register(healthRoutes);
+  await app.register(metricsRoute);
   await app.register(authRoutes);
   await app.register(listRoutes);
   await app.register(itemRoutes);

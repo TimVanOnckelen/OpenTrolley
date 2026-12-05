@@ -46,11 +46,13 @@ export type RestoreSummary = {
 
 const chunks = <T>(rows: T[]): T[][] => {
   const out: T[][] = [];
-  for (let i = 0; i < rows.length; i += CHUNK) out.push(rows.slice(i, i + CHUNK));
+  for (let i = 0; i < rows.length; i += CHUNK)
+    out.push(rows.slice(i, i + CHUNK));
   return out;
 };
 const d = (value: string): Date => new Date(value);
-const dn = (value: string | null): Date | null => (value ? new Date(value) : null);
+const dn = (value: string | null): Date | null =>
+  value ? new Date(value) : null;
 const json = (value: unknown): Prisma.InputJsonValue =>
   (value ?? {}) as Prisma.InputJsonValue;
 

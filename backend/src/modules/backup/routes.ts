@@ -54,7 +54,10 @@ export async function backupRoutes(app: FastifyInstance): Promise<void> {
       );
       return reply
         .header("content-type", "application/json; charset=utf-8")
-        .header("content-disposition", `attachment; filename="${file.filename}"`)
+        .header(
+          "content-disposition",
+          `attachment; filename="${file.filename}"`,
+        )
         .header("content-length", String(bytes.length))
         .header("cache-control", "no-store")
         .send(Readable.from(slices(bytes)));
@@ -79,7 +82,11 @@ export async function backupRoutes(app: FastifyInstance): Promise<void> {
         dryRun: body.dryRun,
       });
       request.log.info(
-        { event: "backup_restored", dryRun: summary.dryRun, counts: summary.counts },
+        {
+          event: "backup_restored",
+          dryRun: summary.dryRun,
+          counts: summary.counts,
+        },
         "backup restore finished",
       );
       return summary;

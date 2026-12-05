@@ -36,9 +36,9 @@ describe("backup format (unit)", () => {
   };
 
   it("canonicalizes key order", () => {
-    expect(canonicalJson({ b: 1, a: { d: [2, { z: 1, y: 2 }], c: null } })).toBe(
-      '{"a":{"c":null,"d":[2,{"y":2,"z":1}]},"b":1}',
-    );
+    expect(
+      canonicalJson({ b: 1, a: { d: [2, { z: 1, y: 2 }], c: null } }),
+    ).toBe('{"a":{"c":null,"d":[2,{"y":2,"z":1}]},"b":1}');
     expect(computeChecksum(meta, { a: 1, b: 2 })).toBe(
       computeChecksum(meta, { b: 2, a: 1 }),
     );
@@ -46,7 +46,9 @@ describe("backup format (unit)", () => {
 
   it("rejects garbage, missing checksum and future versions", () => {
     expect(() => verifyBackup([])).toThrow(/not an OpenTrolley backup/);
-    expect(() => verifyBackup({ ...meta, data: {} })).toThrow(/checksum|header/);
+    expect(() => verifyBackup({ ...meta, data: {} })).toThrow(
+      /checksum|header/,
+    );
     const future = { ...meta, formatVersion: CURRENT_FORMAT_VERSION + 1 };
     expect(() =>
       verifyBackup({
@@ -69,7 +71,10 @@ describe("backup format (unit)", () => {
   });
 
   it("encrypts with AES-256-GCM and rejects wrong passphrases and tampering", async () => {
-    const envelope = await encryptBackup('{"hello":"world"}', "correct passphrase");
+    const envelope = await encryptBackup(
+      '{"hello":"world"}',
+      "correct passphrase",
+    );
     expect(envelope.cipher).toBe("aes-256-gcm");
     expect(envelope.kdf).toBe("scrypt");
     await expect(decryptBackup(envelope, "correct passphrase")).resolves.toBe(
@@ -79,7 +84,10 @@ describe("backup format (unit)", () => {
       /wrong passphrase/,
     );
     await expect(
-      decryptBackup({ ...envelope, iv: "AAAAAAAAAAAAAAAA" }, "correct passphrase"),
+      decryptBackup(
+        { ...envelope, iv: "AAAAAAAAAAAAAAAA" },
+        "correct passphrase",
+      ),
     ).rejects.toThrow(/wrong passphrase/);
     // Hostile KDF parameters are refused before any key derivation.
     await expect(
@@ -272,12 +280,9 @@ describe.skipIf(!TEST_DATABASE_URL)(
       const before = await collectBackup(app.prisma, { now: FIXED });
       await resetDatabase();
 
-      const summary = await restoreBackup(
-        app.prisma,
-        app.config,
-        first,
-        { ownerPassword: NEW_PASSWORD },
-      );
+      const summary = await restoreBackup(app.prisma, app.config, first, {
+        ownerPassword: NEW_PASSWORD,
+      });
       expect(summary.counts.items).toBe(4);
       expect(summary.counts.users).toBe(2);
       expect(summary.warnings.join(" ")).toMatch(/without a password/);
@@ -378,7 +383,11 @@ describe.skipIf(!TEST_DATABASE_URL)(
       await restoreBackup(app.prisma, app.config, doc, {
         ownerPassword: NEW_PASSWORD,
       });
-      const restoredOwner = await loginAs(app, "owner@example.com", NEW_PASSWORD);
+      const restoredOwner = await loginAs(
+        app,
+        "owner@example.com",
+        NEW_PASSWORD,
+      );
       const stale = await call(
         app,
         restoredOwner,
@@ -522,19 +531,25 @@ describe.skipIf(!TEST_DATABASE_URL)(
         openBackup(olderUnknown, { upgraders: { 0: (data) => data } }),
       ).resolves.toBeDefined();
 
-      const newer = resign((d) => (d.schemaMigration = "99999999999999_future"));
+      const newer = resign(
+        (d) => (d.schemaMigration = "99999999999999_future"),
+      );
       await expect(
         restoreBackup(app.prisma, app.config, newer, opts),
       ).rejects.toMatchObject({ code: "backup_schema_newer" });
 
-      const dangling = resign((d) => (d.data.items[0].listId = d.data.users[0].id));
+      const dangling = resign(
+        (d) => (d.data.items[0].listId = d.data.users[0].id),
+      );
       await expect(
         restoreBackup(app.prisma, app.config, dangling, opts),
       ).rejects.toMatchObject({ code: "backup_invalid" });
 
-      const noOwner = resign((d) =>
+      const noOwner = resign(
+        (d) =>
           (d.data.users.find((u: { role: string }) => u.role === "owner").role =
-            "viewer"));
+            "viewer"),
+      );
       await expect(
         restoreBackup(app.prisma, app.config, noOwner, opts),
       ).rejects.toMatchObject({ code: "backup_invalid" });
@@ -545,7 +560,12 @@ describe.skipIf(!TEST_DATABASE_URL)(
         app.config,
         malformed,
         opts,
-      ).catch((e: unknown) => e as { code: string; details: unknown });
+      ).then(
+        () => {
+          throw new Error("expected restore to fail");
+        },
+        (e: unknown) => e as { code: string; details: unknown },
+      );
       expect(error.code).toBe("backup_invalid");
       expect(JSON.stringify(error.details)).not.toContain("not-a-uuid");
       expect(await app.prisma.user.count()).toBe(0);

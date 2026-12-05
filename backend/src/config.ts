@@ -84,6 +84,14 @@ const envSchema = z.object({
     .int()
     .min(1024 * 1024)
     .default(128 * 1024 * 1024),
+  /** Expose Prometheus metrics at /metrics (off by default). */
+  METRICS_ENABLED: boolString.default(false),
+  /** Bearer token for /metrics; without it only internal clients may scrape. */
+  METRICS_TOKEN: z.string().min(16).optional(),
+  /** Include client IP addresses in request logs (off by default: personal data). */
+  LOG_CLIENT_IP: boolString.default(false),
+  /** How long to wait for the database at startup (exponential backoff). */
+  DB_CONNECT_MAX_WAIT_SECONDS: z.coerce.number().min(0).default(60),
   JOBS_ENABLED: boolString.default(true),
   /** "false" turns the whole notification pipeline and push sending off. */
   NOTIFICATIONS_ENABLED: boolString.default(true),
@@ -117,6 +125,9 @@ export type Config = {
   /** Whether to start the in-process job scheduler (server bootstrap only). */
   jobsEnabled: boolean;
   backupMaxBytes: number;
+  metrics: { enabled: boolean; token: string | undefined };
+  logClientIp: boolean;
+  dbConnectMaxWaitMs: number;
   nodeEnv: "development" | "test" | "production";
   host: string;
   port: number;
@@ -210,6 +221,9 @@ export function loadConfig(
     settingEnv: pickSettingEnv(cleaned),
     jobsEnabled: e.JOBS_ENABLED,
     backupMaxBytes: e.BACKUP_MAX_BYTES,
+    metrics: { enabled: e.METRICS_ENABLED, token: e.METRICS_TOKEN },
+    logClientIp: e.LOG_CLIENT_IP,
+    dbConnectMaxWaitMs: e.DB_CONNECT_MAX_WAIT_SECONDS * 1000,
     nodeEnv: e.NODE_ENV,
     host: e.HOST,
     port: e.PORT,

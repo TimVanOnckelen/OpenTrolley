@@ -1,3 +1,4 @@
+import { DatabaseNewerError, preflight } from "./boot.js";
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { runMigrations } from "./migrate.js";
@@ -5,6 +6,14 @@ import { startScheduler } from "./modules/jobs/scheduler.js";
 
 async function main(): Promise<void> {
   const config = loadConfig();
+
+  const log = (msg: string, fields: Record<string, unknown> = {}): void =>
+    console.log(
+      JSON.stringify({ level: "info", msg, component: "boot", ...fields }),
+    );
+  // Wait for PostgreSQL (backoff), then refuse to run against a schema that is
+  // newer than this build (downgrade guard) before anything is migrated.
+  await preflight(config.databaseUrl, config.dbConnectMaxWaitMs, log);
 
   if (config.runMigrations) {
     // Plain stdout: the structured logger needs the app to exist first.
@@ -56,6 +65,9 @@ main().catch((error: unknown) => {
     JSON.stringify({
       level: "fatal",
       msg: error instanceof Error ? error.message : String(error),
+      ...(error instanceof DatabaseNewerError
+        ? { unknownMigrations: error.unknownMigrations }
+        : {}),
     }),
   );
   process.exit(1);

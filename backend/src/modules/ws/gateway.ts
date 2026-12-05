@@ -128,6 +128,7 @@ export class WsGateway {
       this.drop(mine.shift()!, WsClose.replaced, "too_many_connections");
     }
     this.conns.add(conn);
+    this.app.metrics.wsOpened.inc();
     socket.on("pong", () => {
       conn.alive = true;
     });
