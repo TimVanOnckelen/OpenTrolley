@@ -20,9 +20,12 @@ export interface ToastOptions {
   tone?: ToastTone;
   /** Milliseconds before auto-dismiss; 0 keeps it until dismissed. Default 5000. */
   duration?: number;
+  /** Optional action button (for example "Undo"); the toast is dismissed after it runs. */
+  action?: { label: string; onClick: () => void };
 }
 
-interface ToastItem extends Required<ToastOptions> {
+interface ToastItem extends Required<Omit<ToastOptions, "action">> {
+  action?: { label: string; onClick: () => void };
   id: number;
 }
 
@@ -65,6 +68,18 @@ function ToastView({
     >
       <Icon name={toneIcon[toast.tone]} />
       <span className="ot-toast__message">{toast.message}</span>
+      {toast.action ? (
+        <button
+          type="button"
+          className="ot-toast__action"
+          onClick={() => {
+            toast.action?.onClick();
+            onDismiss(id);
+          }}
+        >
+          {toast.action.label}
+        </button>
+      ) : null}
       <IconButton
         label={dismissLabel}
         icon={<Icon name="close" size={18} />}
