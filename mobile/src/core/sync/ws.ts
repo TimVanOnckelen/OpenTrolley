@@ -59,6 +59,7 @@ export class WsClient {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private watchdog: ReturnType<typeof setTimeout> | undefined;
   private pinger: ReturnType<typeof setInterval> | undefined;
+  private stable: ReturnType<typeof setTimeout> | undefined;
   private connected = false;
   /** Bumped on every close so late events of an old socket are ignored. */
   private epoch = 0;
@@ -98,6 +99,7 @@ export class WsClient {
     this.epoch++;
     clearTimeout(this.watchdog);
     clearInterval(this.pinger);
+    clearTimeout(this.stable);
     const socket = this.socket;
     this.socket = null;
     if (socket) {
@@ -166,7 +168,10 @@ export class WsClient {
         return;
       }
       if (msg?.type === "hello") {
-        this.attempt = 0;
+        // Only a connection that stays up resets the backoff: a server that accepts and then
+        // immediately drops us must not be hammered at the base delay.
+        clearTimeout(this.stable);
+        this.stable = setTimeout(() => (this.attempt = 0), 10_000);
         if (
           typeof msg.heartbeatSeconds === "number" &&
           msg.heartbeatSeconds > 0

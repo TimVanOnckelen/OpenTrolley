@@ -123,3 +123,25 @@ describe("ReplicaStore", () => {
     expect(await store.getCursor()).toBe("6");
   });
 });
+
+describe("overlay on large lists", () => {
+  it("replays 200 pending mutations over 2000 items quickly and correctly", () => {
+    const items = Array.from({ length: 2000 }, (_, i) =>
+      item(`i${i}`, `a${String(i).padStart(5, "0")}`),
+    );
+    const pending: Mutation[] = [];
+    for (let i = 0; i < 100; i++)
+      pending.push(
+        m("item", `new${i}`, "create", { listId: "l1", name: `N${i}` }),
+      );
+    for (let i = 0; i < 50; i++) pending.push(m("item", `i${i}`, "check"));
+    for (let i = 0; i < 50; i++)
+      pending.push(m("item", `i${i + 100}`, "move", { afterId: "i1500" }));
+    const t0 = performance.now();
+    const state = overlay([list("l1", "a0")], items, pending, ctx);
+    const ms = performance.now() - t0;
+    expect(visibleItems(state, "l1")).toHaveLength(2100);
+    expect(state.items.get("i3")!.checked).toBe(true);
+    expect(ms).toBeLessThan(2000);
+  });
+});

@@ -112,7 +112,10 @@ export function createOfflineRepository(d: OfflineRepoDeps): ListsRepository {
     return overlay(
       lists,
       items,
-      outbox.pending().map((e) => e.mutation),
+      // Another user's unsent work must not leak into this user's view.
+      engine.writeBlock() === "user_mismatch"
+        ? []
+        : outbox.pending().map((e) => e.mutation),
       { categories, actor: who },
     );
   }
@@ -124,6 +127,12 @@ export function createOfflineRepository(d: OfflineRepoDeps): ListsRepository {
         401,
         "session_expired",
         "Sign in again to make changes.",
+      );
+    if (block === "user_mismatch")
+      throw new RepoError(
+        409,
+        "user_mismatch",
+        "Another account's unsent changes are on this device.",
       );
     if (block === "access_revoked")
       throw new RepoError(

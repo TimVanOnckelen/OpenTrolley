@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { View } from "react-native";
+import { Alert, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { pluralKey, type MessageKey } from "../core/i18n";
@@ -10,6 +10,7 @@ import { useApp } from "../state/AppProvider";
 import { AppText, Button, Notice } from "./components";
 
 const REASONS = new Set([
+  "retry_limit",
   "insufficient_role",
   "entity_not_found",
   "list_not_found",
@@ -80,6 +81,26 @@ export function SyncBanner({ topInset }: { topInset?: boolean }) {
               }
             />
           ) : null}
+        </View>
+      ) : null}
+
+      {s.blocked === "user_mismatch" ? (
+        <View style={{ gap: theme.spacing.sm }}>
+          <Notice kind="error">{t("sync.userMismatch")}</Notice>
+          <Button
+            label={t("sync.discardAndContinue")}
+            variant="secondary"
+            onPress={() =>
+              Alert.alert(t("sync.discardTitle"), t("sync.discardBody"), [
+                { text: t("sync.keepUnsent"), style: "cancel" },
+                {
+                  text: t("sync.discardAndContinue"),
+                  style: "destructive",
+                  onPress: () => void session.adoptCurrentUser(),
+                },
+              ])
+            }
+          />
         </View>
       ) : null}
 

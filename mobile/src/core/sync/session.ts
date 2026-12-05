@@ -19,6 +19,8 @@ export interface SessionDeps {
   transport: SyncTransport;
   rest: ListsRepository;
   refreshAuth(): Promise<AuthRefresh>;
+  /** Id of the user who is (or was last) signed in on this profile; null when unknown. */
+  getUserId?(): Promise<string | null>;
   newId(): string;
   realtime?: { create: WebSocketFactory; getToken(): Promise<WsAuth> };
   engine?: Partial<
@@ -35,6 +37,27 @@ export interface SessionDeps {
 }
 
 /**
+ * Binds the replica to its user. Returns false (after wiping the previous user's data) when
+ * a different user is signed in: the previous user's unsent outbox must never be pushed
+ * under the new user's credentials.
+ */
+async function checkReplicaUser(
+  store: ReplicaStore,
+  getUserId: () => Promise<string | null>,
+): Promise<boolean> {
+  const userId = await getUserId();
+  if (!userId) return true; // not signed in yet: nothing can be pushed anyway
+  const owner = await store.getOwner();
+  if (owner === null) {
+    await store.setOwner(userId);
+    return true;
+  }
+  if (owner === userId) return true;
+  await store.wipeServerData();
+  return false;
+}
+
+/**
  * Everything that belongs to the active server profile: its replica database, outbox,
  * sync engine, WebSocket and repository. Created and destroyed together, so nothing of
  * one profile can outlive a switch to another.
@@ -47,6 +70,7 @@ export class SyncSession {
     readonly repo: ListsRepository,
     private readonly ws: WsClient | null,
     readonly hasData: boolean,
+    private readonly getUserId?: () => Promise<string | null>,
   ) {}
 
   get profileId(): string {
@@ -73,6 +97,9 @@ export class SyncSession {
       transport: deps.transport,
       outbox,
       refreshAuth: deps.refreshAuth,
+      ...(deps.getUserId
+        ? { checkUser: () => checkReplicaUser(store, deps.getUserId!) }
+        : {}),
       ...deps.engine,
     });
     const ws = deps.realtime
@@ -96,7 +123,15 @@ export class SyncSession {
     // Loads the persisted outbox (survives force-close), then syncs in the background.
     await engine.start();
     ws?.start();
-    return new SyncSession(deps.binding, store, engine, repo, ws, hasData);
+    return new SyncSession(
+      deps.binding,
+      store,
+      engine,
+      repo,
+      ws,
+      hasData,
+      deps.getUserId,
+    );
   }
 
   setForeground(foreground: boolean): void {
@@ -114,6 +149,13 @@ export class SyncSession {
     this.engine.setAuthenticated(authenticated);
     if (authenticated) this.ws?.start();
     else this.ws?.stop();
+  }
+
+  /** Discards the previous user's unsent changes and adopts the signed-in user. */
+  async adoptCurrentUser(): Promise<void> {
+    const userId = await this.getUserId?.();
+    if (userId) await this.store.setOwner(userId);
+    await this.engine.resolveUserMismatch();
   }
 
   async close(): Promise<void> {

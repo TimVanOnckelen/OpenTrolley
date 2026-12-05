@@ -36,7 +36,10 @@ export interface SyncTransport {
 }
 
 /** Why syncing (and therefore writing) is stopped until the user acts. */
-export type SyncBlock = "signed_out" | "access_revoked";
+export type SyncBlock = "signed_out" | "access_revoked" | "user_mismatch";
+
+/** Retryable rejections are resent this many times before they surface as rejected. */
+export const MAX_PUSH_ATTEMPTS = 8;
 
 export interface RejectedInfo {
   mutationId: string;
@@ -74,6 +77,11 @@ export interface EngineDeps {
   outbox: Outbox;
   /** Renews the access token after a 401. `signed_out` means the refresh token is dead. */
   refreshAuth(): Promise<AuthRefresh>;
+  /**
+   * Called before every push: false when the signed-in user is not the one the replica (and
+   * its outbox) belongs to. Nothing is pushed then, and the engine blocks until the user decides.
+   */
+  checkUser?(): Promise<boolean>;
   now?: () => number;
   random?: () => number;
   backoffBaseMs?: number;
@@ -296,6 +304,20 @@ export class SyncEngine {
     return this.sync("manual");
   }
 
+  /**
+   * The new user confirmed discarding the previous user's unsent changes: empties the outbox
+   * and resumes syncing (the replica then loads the new user's data).
+   */
+  async resolveUserMismatch(): Promise<void> {
+    if (this.blocked !== "user_mismatch") return;
+    await this.deps.outbox.clear();
+    this.blocked = null;
+    this.failures = 0;
+    this.refreshStatus();
+    this.emitData();
+    void this.sync("user-switch");
+  }
+
   /** Stops syncing and refuses local edits until the user acts (also used by the socket). */
   block(reason: SyncBlock): void {
     this.blocked = reason;
@@ -370,6 +392,10 @@ export class SyncEngine {
     this.syncing = true;
     this.refreshStatus();
     try {
+      if (this.deps.checkUser && !(await this.deps.checkUser())) {
+        if (gen !== this.generation) throw new StaleRun();
+        throw new Blocked("user_mismatch");
+      }
       await this.pushPhase(gen);
       await this.pullPhase(gen);
       this.failures = 0;
@@ -431,6 +457,12 @@ export class SyncEngine {
       return response.results;
     });
     if (gen !== this.generation) throw new StaleRun();
+    // A mutation the server keeps answering with a retryable error must not spin forever.
+    await outbox.rejectExhausted(
+      MAX_PUSH_ATTEMPTS,
+      "retry_limit",
+      "The server kept refusing this change.",
+    );
   }
 
   private async pullPhase(gen: number): Promise<void> {

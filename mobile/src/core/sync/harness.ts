@@ -33,6 +33,8 @@ export interface OpenOptions {
   dbPath?: string;
   refreshAuth?: () => Promise<AuthRefresh>;
   newId?: () => string;
+  /** Signed-in user id as the app records it at login (omitted: unknown). */
+  userId?: string | (() => string | null);
 }
 
 export function openSession(o: OpenOptions) {
@@ -41,6 +43,12 @@ export function openSession(o: OpenOptions) {
     openDb: async () => openTestDb(o.dbPath),
     transport: o.server.transport(o.profileId),
     rest: offlineRest(),
+    ...(o.userId !== undefined
+      ? {
+          getUserId: async () =>
+            typeof o.userId === "function" ? o.userId() : o.userId!,
+        }
+      : {}),
     refreshAuth: o.refreshAuth ?? (async () => "ok"),
     newId: o.newId ?? idGenerator(),
     engine: { random: () => 0.5, backoffBaseMs: 10, backoffMaxMs: 100 },

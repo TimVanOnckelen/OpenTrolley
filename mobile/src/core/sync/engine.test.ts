@@ -423,3 +423,112 @@ describe("repository behaviour", () => {
     await s.close();
   });
 });
+
+describe("replica bound to its user", () => {
+  it("never pushes the previous user's outbox for a different user, and wipes their data", async () => {
+    const path = join(dir, "u.db");
+    const server = new FakeServer("https://a.example");
+    server.put("list", "l-alice", { name: "Alice's list" });
+    const alice = await openSession({
+      server,
+      profileId: P1,
+      dbPath: path,
+      userId: "alice",
+    });
+    await settle(alice);
+    server.failWith = Array.from({ length: 30 }, down);
+    await alice.repo.createList("Alice unsent");
+    expect(alice.engine.getStatus().pending).toBe(1);
+    await alice.close();
+    server.failWith = [];
+    const pushesBefore = server.calls.push;
+
+    // Session expired; Bob signs in on the same profile and the replica is reopened.
+    const bob = await openSession({
+      server,
+      profileId: P1,
+      dbPath: path,
+      userId: "bob",
+      newId: idGenerator(900),
+    });
+    await settle(bob);
+    expect(server.calls.push).toBe(pushesBefore);
+    expect(server.received.length).toBe(0);
+    expect(bob.engine.getStatus().blocked).toBe("user_mismatch");
+    expect(bob.engine.unsyncedCount()).toBe(1); // kept, not lost
+    // Alice's data is gone from the view, her unsent work is not layered over it.
+    expect(await bob.repo.lists("active")).toEqual([]);
+    await expect(bob.repo.createList("Bob list")).rejects.toMatchObject({
+      code: "user_mismatch",
+    });
+    await bob.close();
+
+    // Reopening still refuses to push for Bob.
+    const bobAgain = await openSession({
+      server,
+      profileId: P1,
+      dbPath: path,
+      userId: "bob",
+    });
+    await settle(bobAgain);
+    expect(server.received.length).toBe(0);
+
+    // Bob confirms discarding: outbox emptied, replica loads from the server.
+    await bobAgain.adoptCurrentUser();
+    await settle(bobAgain);
+    expect(bobAgain.engine.getStatus().blocked).toBeNull();
+    expect(bobAgain.engine.unsyncedCount()).toBe(0);
+    expect(server.received.length).toBe(0);
+    expect((await bobAgain.repo.lists("active")).map((l) => l.name)).toEqual([
+      "Alice's list",
+    ]);
+    await bobAgain.close();
+  });
+
+  it("pushes the outbox once the original user is signed in again", async () => {
+    const path = join(dir, "u2.db");
+    const server = new FakeServer("https://a.example");
+    let user: string | null = "alice";
+    const open = (id?: () => string) =>
+      openSession({
+        server,
+        profileId: P1,
+        dbPath: path,
+        userId: () => user,
+        ...(id ? { newId: id } : {}),
+      });
+    const alice = await open();
+    await settle(alice);
+    server.failWith = Array.from({ length: 30 }, down);
+    const l = await alice.repo.createList("Alice unsent");
+    await alice.close();
+    server.failWith = [];
+    user = "bob";
+    const bob = await open(idGenerator(700));
+    await settle(bob);
+    expect(bob.engine.getStatus().blocked).toBe("user_mismatch");
+    await bob.close();
+    user = "alice";
+    const back = await open(idGenerator(800));
+    await settle(back);
+    expect(back.engine.unsyncedCount()).toBe(0);
+    expect(server.entities.get(l.id)?.data.name).toBe("Alice unsent");
+    await back.close();
+  });
+});
+
+describe("retry cap", () => {
+  it("surfaces a mutation the server keeps answering with a retryable error", async () => {
+    const server = new FakeServer("https://a.example");
+    server.rejectOps.set("list.create", "list_not_found");
+    const s = await openSession({ server, profileId: P1 });
+    await settle(s);
+    await s.repo.createList("Never accepted");
+    for (let i = 0; i < 10; i++) await s.engine.sync("again");
+    const st = s.engine.getStatus();
+    expect(st.pending).toBe(0);
+    expect(st.rejected).toHaveLength(1);
+    expect(st.rejected[0]?.code).toBe("retry_limit");
+    await s.close();
+  });
+});

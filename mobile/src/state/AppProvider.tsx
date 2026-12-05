@@ -29,7 +29,7 @@ import { createProfileStorage, type ProfileStorage } from "../core/namespacing";
 import { ProfileStore, type ServerProfile } from "../core/profiles";
 import { normalizeServerUrl } from "../core/url";
 import { kvStore, secretStore } from "../platform/storage";
-import { discardReplica } from "../platform/syncRuntime";
+import { discardReplica, rememberSignedInUser } from "../platform/syncRuntime";
 import {
   resolveTheme,
   type Theme,
@@ -222,11 +222,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async login(profileId, email, password) {
       const profile = store.get(profileId);
       if (!profile) throw new Error("Unknown profile");
-      await runtimeFor(profile).api.login(
+      const auth = await runtimeFor(profile).api.login(
         email,
         password,
         `OpenTrolley (${Platform.OS})`,
       );
+      // Before the signed-in flag flips: the sync engine checks the user before pushing.
+      await rememberSignedInUser(profileId, auth.user.id);
       setSignedIn((s) => ({ ...s, [profileId]: true }));
     },
     async logout(profileId) {

@@ -194,6 +194,34 @@ export class Outbox {
     return mutation;
   }
 
+  /**
+   * Turns pending entries that were retryably rejected `maxAttempts` times into visible
+   * rejected entries, so a mutation that can never succeed does not retry forever silently.
+   * Returns how many entries changed.
+   */
+  async rejectExhausted(
+    maxAttempts: number,
+    code: string,
+    message: string,
+  ): Promise<number> {
+    await this.init();
+    let changed = 0;
+    this.entries = this.entries.map((e) => {
+      if (e.state !== "pending" || e.attempts < maxAttempts) return e;
+      changed++;
+      return { ...e, state: "rejected" as const, code, message };
+    });
+    if (changed > 0) await this.persist();
+    return changed;
+  }
+
+  /** Removes every entry (user-confirmed discard of unsynced work). */
+  async clear(): Promise<void> {
+    await this.init();
+    this.entries = [];
+    await this.persist();
+  }
+
   /** User-confirmed removal of a rejected mutation. */
   async dismiss(mutationId: string): Promise<boolean> {
     await this.init();

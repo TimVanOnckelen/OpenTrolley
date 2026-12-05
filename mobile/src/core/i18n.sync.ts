@@ -31,7 +31,15 @@ export const syncEn = {
   "sync.signedOutPending.other": "{count} changes are waiting to sync.",
   "sync.revoked":
     "Your access to this household was removed or changed. Lists are read-only.",
+  "sync.userMismatch":
+    "Another account was signed in on this device and still has unsent changes. They were not sent to this account. Sign in as that account again to send them, or discard them.",
+  "sync.discardAndContinue": "Discard unsent changes",
+  "sync.discardTitle": "Discard unsent changes?",
+  "sync.discardBody":
+    "Changes made by the previous account that were never sent will be lost for good.",
+  "sync.keepUnsent": "Keep them",
   "sync.rejectedRow": "{what}: {reason}",
+  "sync.reason.retry_limit": "the server kept refusing it",
   "sync.reason.insufficient_role": "you are not allowed to edit",
   "sync.reason.entity_not_found": "it no longer exists",
   "sync.reason.list_not_found": "the list no longer exists",
@@ -103,7 +111,15 @@ export const syncNl: Record<keyof typeof syncEn, string> = {
     "{count} wijzigingen wachten op synchronisatie.",
   "sync.revoked":
     "Je toegang tot dit huishouden is ingetrokken of gewijzigd. Lijsten zijn alleen-lezen.",
+  "sync.userMismatch":
+    "Een ander account was op dit apparaat ingelogd en heeft nog niet verzonden wijzigingen. Die zijn niet naar dit account gestuurd. Log opnieuw in met dat account om ze te verzenden, of gooi ze weg.",
+  "sync.discardAndContinue": "Niet-verzonden wijzigingen weggooien",
+  "sync.discardTitle": "Niet-verzonden wijzigingen weggooien?",
+  "sync.discardBody":
+    "Wijzigingen van het vorige account die nog niet zijn verzonden gaan definitief verloren.",
+  "sync.keepUnsent": "Bewaren",
   "sync.rejectedRow": "{what}: {reason}",
+  "sync.reason.retry_limit": "de server bleef het weigeren",
   "sync.reason.insufficient_role": "je mag niet bewerken",
   "sync.reason.entity_not_found": "het bestaat niet meer",
   "sync.reason.list_not_found": "de lijst bestaat niet meer",

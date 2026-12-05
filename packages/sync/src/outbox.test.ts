@@ -139,4 +139,30 @@ describe("Outbox", () => {
     expect(calls).toBe(1);
     expect(box.pendingCount).toBe(1);
   });
+
+  it("surfaces retryably rejected entries as rejected after the attempt cap, and clears", async () => {
+    const storage = new MemoryOutboxStorage();
+    const box = make(storage);
+    const a = await box.enqueue({
+      entity: "item",
+      entityId: itemId,
+      op: "check",
+    });
+    const retryable = (): MutationResult => ({
+      mutationId: a.mutationId,
+      status: "rejected",
+      code: "entity_not_found",
+    });
+    await box.applyResults([retryable()]);
+    await box.applyResults([retryable()]);
+    expect(await box.rejectExhausted(3, "retry_limit", "gave up")).toBe(0);
+    await box.applyResults([retryable()]);
+    expect(await box.rejectExhausted(3, "retry_limit", "gave up")).toBe(1);
+    expect(box.pendingCount).toBe(0);
+    expect(box.rejected()[0]).toMatchObject({ code: "retry_limit" });
+    expect((await storage.load())[0]?.state).toBe("rejected");
+    await box.clear();
+    expect(box.list()).toHaveLength(0);
+    expect(await storage.load()).toHaveLength(0);
+  });
 });

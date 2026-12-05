@@ -43,6 +43,9 @@ const META_CURSOR = "cursor";
 const META_PROFILE = "profileId";
 const META_BASE_URL = "baseUrl";
 const META_VERSION = "schemaVersion";
+const META_OWNER = "ownerUserId";
+/** Meta rows that describe the signed-in user's view of the server (cleared with the data). */
+const USER_SCOPED_META = ["user", "favorites", "suggestions"] as const;
 
 const big = (s: string): bigint => {
   try {
@@ -151,6 +154,28 @@ export class ReplicaStore {
     await this.db.transaction(async (tx) => {
       for (const change of changes) await this.upsert(tx, change, true);
       if (cursor !== undefined) await this.setMetaIn(tx, META_CURSOR, cursor);
+    });
+  }
+
+  /** The user whose unsynced work and server data this replica holds (null: not yet known). */
+  getOwner(): Promise<string | null> {
+    return this.getMeta(META_OWNER);
+  }
+
+  setOwner(userId: string): Promise<void> {
+    return this.setMeta(META_OWNER, userId);
+  }
+
+  /**
+   * Drops every server-derived row and the cursor (a different user signed in). The outbox
+   * and owner are kept: the previous user's unsynced work is not lost until they confirm.
+   */
+  async wipeServerData(): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      for (const table of ["lists", "items", "categories", "category_orders"])
+        await tx.run(`DELETE FROM ${table}`);
+      for (const key of [META_CURSOR, ...USER_SCOPED_META])
+        await tx.run("DELETE FROM meta WHERE key = ?", [key]);
     });
   }
 

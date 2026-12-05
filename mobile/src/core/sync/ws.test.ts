@@ -62,6 +62,31 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("WsClient", () => {
+  it("does not reset the backoff for a connection that drops right after hello", async () => {
+    const { client, sockets } = setup();
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    sockets[0]!.open();
+    sockets[0]!.message({ type: "hello", protocol: 1, heartbeatSeconds: 30 });
+    sockets[0]!.drop(4409); // evicted right away
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sockets).toHaveLength(2);
+    sockets[1]!.open();
+    sockets[1]!.message({ type: "hello", protocol: 1, heartbeatSeconds: 30 });
+    sockets[1]!.drop(4409);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(sockets).toHaveLength(2); // second delay is 2s, not 1s
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sockets).toHaveLength(3);
+    // A connection that stays up for a while starts over at the base delay.
+    sockets[2]!.open();
+    sockets[2]!.message({ type: "hello", protocol: 1, heartbeatSeconds: 30 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    sockets[2]!.drop(1006);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sockets).toHaveLength(4);
+  });
+
   it("builds the URL and sends the bearer token only in the subprotocol", async () => {
     expect(wsUrl("http://10.0.0.2:3000")).toBe("ws://10.0.0.2:3000/api/v1/ws");
     const { client, sockets } = setup();

@@ -38,6 +38,15 @@ export async function openReplicaDb(profileId: string): Promise<SqlDb> {
 }
 
 const markerKey = (profileId: string) => profileKey(profileId, "replica");
+const userKey = (profileId: string) => profileKey(profileId, "replica", "user");
+
+/** Remembers who signed in on this profile (the replica is bound to that user). */
+export function rememberSignedInUser(
+  profileId: string,
+  userId: string,
+): Promise<void> {
+  return kvStore.setItem(userKey(profileId), userId);
+}
 
 export async function replicaExists(profileId: string): Promise<boolean> {
   return (await kvStore.getItem(markerKey(profileId))) === "1";
@@ -58,6 +67,7 @@ export function openProfileSession(
       transport: createRestSyncTransport(binding, api.client),
       rest: createRestRepository(api.client),
       newId,
+      getUserId: () => kvStore.getItem(userKey(profile.id)),
       refreshAuth: async () => {
         try {
           await tokens.refresh();
@@ -107,6 +117,7 @@ export async function unsyncedCount(profileId: string): Promise<number> {
 export async function discardReplica(profileId: string): Promise<void> {
   await syncManager.release(profileId);
   await kvStore.removeItem(markerKey(profileId));
+  await kvStore.removeItem(userKey(profileId));
   await SQLite.deleteDatabaseAsync(dbName(profileId)).catch(() => undefined);
 }
 

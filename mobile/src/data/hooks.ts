@@ -49,17 +49,19 @@ export function useErrorMessage() {
         ? t("error.needsConnection")
         : code === "session_expired"
           ? t("error.sessionExpired")
-          : code === "access_revoked"
-            ? t("error.accessRevoked")
-            : status === 0
-              ? t("error.network")
-              : status === 403
-                ? t("error.forbidden")
-                : status === 404
-                  ? t("error.notFound")
-                  : status === 409
-                    ? t("error.conflict")
-                    : t("error.generic");
+          : code === "user_mismatch"
+            ? t("sync.userMismatch")
+            : code === "access_revoked"
+              ? t("error.accessRevoked")
+              : status === 0
+                ? t("error.network")
+                : status === 403
+                  ? t("error.forbidden")
+                  : status === 404
+                    ? t("error.notFound")
+                    : status === 409
+                      ? t("error.conflict")
+                      : t("error.generic");
     },
     [t],
   );
