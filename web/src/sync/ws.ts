@@ -17,6 +17,8 @@ export interface RealtimeOptions {
 const PROTOCOL = "opentrolley.v1";
 const MAX_DELAY_MS = 30_000;
 const PONG_TIMEOUT_MS = 10_000;
+/** A connection must survive this long before the backoff resets. */
+const STABLE_MS = 10_000;
 
 export function wsUrl(origin = window.location.origin): string {
   const u = new URL("/api/v1/ws", origin);
@@ -32,6 +34,7 @@ export class RealtimeClient {
   private pongTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = true;
   private awaitingPong = false;
+  private stableTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly options: RealtimeOptions) {}
 
@@ -61,6 +64,7 @@ export class RealtimeClient {
   }
 
   private clearHeartbeat(): void {
+    clearTimeout(this.stableTimer);
     clearInterval(this.pingTimer);
     clearTimeout(this.pongTimer);
     this.awaitingPong = false;
@@ -89,9 +93,11 @@ export class RealtimeClient {
       this.awaitingPong = false;
       switch (message?.type) {
         case "hello":
-          this.attempt = 0;
+          // Reset the backoff only once the connection proved stable, so a
+          // server that accepts and immediately closes cannot cause a storm.
           this.options.onConnected(true);
           this.startHeartbeat(message.heartbeatSeconds);
+          this.stableTimer = setTimeout(() => (this.attempt = 0), STABLE_MS);
           this.options.onHint(); // always pull after (re)connecting
           break;
         case "changed":

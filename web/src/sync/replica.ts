@@ -23,6 +23,7 @@ import {
   type SyncChange,
 } from "@opentrolley/sync";
 
+import { openTabChannel, withLock, type TabChannel } from "./locks.js";
 import {
   LocalDb,
   type Batch,
@@ -287,6 +288,7 @@ export class Replica {
   private version = 0;
   private readonly listeners = new Set<() => void>();
   private closed = false;
+  private readonly channel: TabChannel;
   /** Viewers may read but never queue changes. */
   readOnly = false;
 
@@ -309,10 +311,21 @@ export class Replica {
     };
     this._cursor = snapshot.cursor;
     this.clock = new HybridClock(deviceId);
+    this.channel = openTabChannel(`${db.name}:tabs`, (message) => {
+      if (this.closed) return;
+      if (message.type === "outbox")
+        void this.outbox
+          .reload()
+          .then(() => this.notify())
+          .catch(() => undefined);
+      else if (message.type === "base") void this.reloadBase();
+    });
     this.outbox = new Outbox({
       storage: db.outboxStorage(),
       deviceId,
       clock: this.clock,
+      exclusive: (fn) => withLock(`${db.name}:outbox`, fn),
+      onPersist: () => this.channel.post({ type: "outbox" }),
     });
   }
 
@@ -341,8 +354,37 @@ export class Replica {
     return this.closed;
   }
 
+  /** One tab at a time pushes the shared outbox. */
+  pushExclusive<T>(fn: () => Promise<T>): Promise<T> {
+    return withLock(`${this.db.name}:push`, fn);
+  }
+
+  /** Another tab changed the stored server state: adopt it. */
+  private async reloadBase(): Promise<void> {
+    try {
+      const snap = await this.db.load();
+      if (this.closed) return;
+      this.base = {
+        lists: asMap(snap.lists),
+        items: asMap(snap.items),
+        categories: asMap(snap.categories),
+        orders: new Map(
+          (snap.orders as OrderRow[]).map((o) => [
+            `${o.listId}:${o.categoryId}`,
+            o,
+          ]),
+        ),
+      };
+      this._cursor = snap.cursor;
+      this.notify();
+    } catch {
+      // db closed (sign-out in another tab)
+    }
+  }
+
   close(): void {
     this.closed = true;
+    this.channel.close();
     this.db.close();
   }
 
@@ -531,6 +573,7 @@ export class Replica {
       ...batch,
       ...(cursor === undefined ? {} : { cursor }),
     });
+    this.channel.post({ type: "base" });
     this.notify();
   }
 
@@ -570,6 +613,7 @@ export class Replica {
     await this.db.applyBatch(batch);
     this.base = base;
     this._cursor = snap.cursor;
+    this.channel.post({ type: "base" });
     this.notify();
   }
 }

@@ -87,9 +87,27 @@ describe("realtime hints", () => {
     vi.advanceTimersByTime(1);
     expect(FakeSocket.instances).toHaveLength(3);
     FakeSocket.instances[2]!.receive({ type: "hello" });
+    vi.advanceTimersByTime(10_000); // stayed up: backoff resets
     FakeSocket.instances[2]!.close();
     vi.advanceTimersByTime(750);
     expect(FakeSocket.instances).toHaveLength(4);
+    client.stop();
+  });
+
+  it("keeps backing off when the server accepts and immediately closes (no storm)", () => {
+    const { client } = make();
+    client.start();
+    for (let i = 0; i < 6; i++) {
+      const socket = FakeSocket.instances.at(-1)!;
+      socket.receive({ type: "hello" });
+      socket.close();
+      vi.advanceTimersByTime(1000 * 2 ** i); // just enough for the ceiling
+    }
+    // Without the stability rule this would be ~6 more sockets in under 5s.
+    expect(FakeSocket.instances.length).toBeLessThanOrEqual(7);
+    const before = FakeSocket.instances.length;
+    vi.advanceTimersByTime(1000);
+    expect(FakeSocket.instances.length).toBeLessThanOrEqual(before + 1);
     client.stop();
   });
 

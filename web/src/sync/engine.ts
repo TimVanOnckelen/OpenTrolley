@@ -212,7 +212,12 @@ export class SyncEngine {
         lastSyncedAt: this.opts.now(),
       });
       // Retryable rejections stay pending; try them again later, not in a hot loop.
-      if (this.replica.outbox.pendingCount > 0) this.scheduleRetry();
+      if (this.replica.outbox.pendingCount > 0) {
+        this.failures = Math.max(
+          ...this.replica.outbox.pending().map((e) => e.attempts),
+        );
+        this.scheduleRetry();
+      }
     } catch (error) {
       if (this.replica.isClosed) return;
       this.handleFailure(error);
@@ -221,6 +226,12 @@ export class SyncEngine {
 
   private async push(): Promise<void> {
     const clock = this.replica.clock;
+    // Only one tab pushes at a time; the others pick the result up from storage.
+    await this.replica.pushExclusive(() => this.pushLocked(clock));
+    this.replica.notify();
+  }
+
+  private async pushLocked(clock: Replica["clock"]): Promise<void> {
     await this.replica.outbox.flush(async (mutations) => {
       const response = await this.transport.push(mutations);
       clock.observe(response.serverTime);
@@ -230,7 +241,6 @@ export class SyncEngine {
       if (changes.length > 0) await this.replica.applyChanges(changes);
       return response.results;
     });
-    this.replica.notify();
   }
 
   private async pull(): Promise<void> {

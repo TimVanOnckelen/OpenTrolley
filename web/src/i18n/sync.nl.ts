@@ -34,6 +34,8 @@ export const syncNl: Record<keyof typeof syncEn, string> = {
   "sync.reject.validation_error":
     "De server vond een probleem met deze wijziging.",
   "sync.reject.limit_reached": "Een limiet is bereikt.",
+  "sync.reject.retries_exhausted":
+    "De server bleef om een nieuwe poging vragen; deze wijziging is niet toegepast.",
   "sync.reject.other": "De server heeft deze wijziging niet geaccepteerd.",
   "sync.op.create": "{name} toevoegen",
   "sync.op.update": "{name} wijzigen",

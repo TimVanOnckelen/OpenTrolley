@@ -22,7 +22,7 @@ import { useI18n } from "../i18n/index.js";
 import {
   clearCachedSession,
   readCachedSession,
-  wipeLocalData,
+  wipeIfUserSwitched,
   writeCachedSession,
 } from "../sync/session.js";
 import { SyncProvider } from "../sync/SyncProvider.js";
@@ -60,10 +60,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const session = await unwrap(api().GET("/api/v1/auth/session"));
         setCsrfToken(session.csrfToken);
-        const previous = readCachedSession();
         // A different user on this device: never leave the previous user's data behind.
-        if (previous && previous.user.id !== session.user.id)
-          await wipeLocalData(previous.user.id).catch(() => undefined);
+        await wipeIfUserSwitched(session.user.id);
         writeCachedSession(session);
         return session;
       } catch (error) {

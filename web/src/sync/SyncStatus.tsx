@@ -51,6 +51,7 @@ export function rejectionText(
     "list_deleted",
     "validation_error",
     "limit_reached",
+    "retries_exhausted",
   ].includes(code ?? "");
   return t(known ? key : "sync.reject.other");
 }

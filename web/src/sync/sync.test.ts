@@ -387,3 +387,75 @@ describe("offline outbox and sync engine", () => {
     expect(engine.getStatus().lastSyncedAt).not.toBeNull();
   });
 });
+
+describe("two tabs on one local database", () => {
+  it("keep every queued mutation and send each exactly once", async () => {
+    const server = new MemoryServer();
+    const tabA = await Replica.open(name, actor, uuid);
+    const tabB = await Replica.open(name, actor, uuid);
+    const engineA = new SyncEngine(tabA, server, {
+      listen: false,
+      intervalMs: 0,
+    });
+    const engineB = new SyncEngine(tabB, server, {
+      listen: false,
+      intervalMs: 0,
+    });
+    engines.push(engineA, engineB);
+    await engineA.syncNow();
+    await engineB.syncNow();
+
+    server.online = false;
+    const [one, two] = [uuid(), uuid()];
+    await Promise.all([
+      tabA.enqueue({
+        entity: "item",
+        entityId: one,
+        op: "create",
+        payload: itemPayload("Milk", "a1"),
+      }),
+      tabB.enqueue({
+        entity: "item",
+        entityId: two,
+        op: "create",
+        payload: itemPayload("Eggs", "a2"),
+      }),
+    ]);
+    // Neither tab overwrote the other's entry in IndexedDB.
+    const stored = await (await LocalDb.open(name)).load();
+    expect(stored.outbox).toHaveLength(2);
+
+    server.online = true;
+    await Promise.all([engineA.syncNow(), engineB.syncNow()]);
+    await engineA.syncNow();
+    await engineB.syncNow();
+    expect(server.applied.filter((m) => m.op === "create")).toHaveLength(2);
+    expect(tabA.outbox.pendingCount).toBe(0);
+    expect(tabB.outbox.pendingCount).toBe(0);
+    for (const tab of [tabA, tabB]) {
+      const names = tab
+        .getView()
+        .itemsOf(LIST)
+        .map((i) => i.name)
+        .sort();
+      expect(names).toEqual(["Eggs", "Milk"]);
+    }
+  });
+});
+
+describe("retryable rejections", () => {
+  it("stop retrying and become visible after the attempt cap", async () => {
+    const { server, replica, engine } = await setup();
+    await engine.syncNow();
+    server.reject = () => "entity_not_found"; // retryable code
+    await replica.enqueue({
+      entity: "item",
+      entityId: uuid(),
+      op: "check",
+    });
+    for (let i = 0; i < 10; i++) await engine.syncNow();
+    expect(replica.outbox.pendingCount).toBe(0);
+    expect(replica.getView().rejected).toHaveLength(1);
+    expect(replica.getView().rejected[0]?.code).toBe("retries_exhausted");
+  });
+});

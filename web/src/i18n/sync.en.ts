@@ -32,6 +32,8 @@ export const syncEn = {
   "sync.reject.validation_error":
     "The server found a problem with this change.",
   "sync.reject.limit_reached": "A limit was reached.",
+  "sync.reject.retries_exhausted":
+    "The server kept asking to retry; this change was not applied.",
   "sync.reject.other": "The server did not accept this change.",
   "sync.op.create": "Add {name}",
   "sync.op.update": "Edit {name}",

@@ -140,3 +140,68 @@ describe("Outbox", () => {
     expect(box.pendingCount).toBe(1);
   });
 });
+
+describe("Outbox hardening", () => {
+  it("turns endlessly retryable rejections into visible failures", async () => {
+    const box = new Outbox({
+      storage: new MemoryOutboxStorage(),
+      deviceId: "dev",
+      newId,
+      maxAttempts: 3,
+    });
+    const m = await box.enqueue({
+      entity: "item",
+      entityId: itemId,
+      op: "check",
+    });
+    const retryable: MutationResult = {
+      mutationId: m.mutationId,
+      status: "rejected",
+      code: "entity_not_found",
+      message: "x",
+    };
+    await box.applyResults([retryable]);
+    await box.applyResults([retryable]);
+    expect(box.pendingCount).toBe(1);
+    await box.applyResults([retryable]);
+    expect(box.pendingCount).toBe(0);
+    expect(box.rejected()[0]?.code).toBe("retries_exhausted");
+  });
+
+  it("two instances on one storage never lose each other's mutations", async () => {
+    const storage = new MemoryOutboxStorage();
+    // Stands in for navigator.locks shared by both tabs.
+    let tail: Promise<unknown> = Promise.resolve();
+    const exclusive = <T>(fn: () => Promise<T>): Promise<T> => {
+      const run = tail.then(fn, fn);
+      tail = run.catch(() => undefined);
+      return run;
+    };
+    const tab = () =>
+      new Outbox({ storage, deviceId: "dev", newId, exclusive });
+    const a = tab();
+    const b = tab();
+    await a.init();
+    await b.init();
+    const [m1, m2] = await Promise.all([
+      a.enqueue({ entity: "item", entityId: itemId, op: "check" }),
+      b.enqueue({ entity: "item", entityId: itemId, op: "uncheck" }),
+    ]);
+    const c = make(storage);
+    await c.init();
+    expect(
+      c
+        .list()
+        .map((e) => e.mutation.mutationId)
+        .sort(),
+    ).toEqual([m1.mutationId, m2.mutationId].sort());
+    // A tab that pushed removes the entries; the other tab, once it reloads
+    // (or before its next mutation), sees them gone and does not resend them.
+    await a.applyResults([ok(m1), ok(m2)]);
+    await b.enqueue({ entity: "item", entityId: itemId, op: "delete" });
+    const d = make(storage);
+    await d.init();
+    expect(d.list()).toHaveLength(1);
+    expect(d.list()[0]?.mutation.op).toBe("delete");
+  });
+});

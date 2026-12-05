@@ -10,6 +10,13 @@ type CurrentSession = components["schemas"]["CurrentSession"];
 
 export const SESSION_CACHE_KEY = "opentrolley.session";
 
+/**
+ * Only the id of the last signed-in user (no secrets). Unlike the cached
+ * session it survives a server-side 401, so a different user signing in later
+ * still triggers the wipe of the previous user's replica.
+ */
+export const LAST_USER_KEY = "opentrolley.lastUser";
+
 export type CachedSession = Omit<CurrentSession, "csrfToken">;
 
 export function readCachedSession(): CachedSession | null {
@@ -28,6 +35,7 @@ export function writeCachedSession(session: CurrentSession): void {
     const { csrfToken: _csrf, ...rest } = session;
     void _csrf;
     window.localStorage.setItem(SESSION_CACHE_KEY, JSON.stringify(rest));
+    window.localStorage.setItem(LAST_USER_KEY, session.user.id);
   } catch {
     // storage unavailable: the app just cannot start offline
   }
@@ -41,6 +49,21 @@ export function clearCachedSession(): void {
   }
 }
 
+export function readLastUserId(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_USER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Wipes the previous user's replica when someone else signs in on this device. */
+export async function wipeIfUserSwitched(newUserId: string): Promise<void> {
+  const previousId = readLastUserId() ?? readCachedSession()?.user.id;
+  if (previousId && previousId !== newUserId)
+    await wipeLocalData(previousId).catch(() => undefined);
+}
+
 export const currentDbName = (userId: string): string =>
   dbNameFor(window.location.origin, userId);
 
@@ -52,5 +75,10 @@ export async function wipeLocalData(userId: string): Promise<void> {
 /** Deletes cached credentials/session info and the replica. */
 export async function wipeEverything(userId: string): Promise<void> {
   clearCachedSession();
+  try {
+    window.localStorage.removeItem(LAST_USER_KEY);
+  } catch {
+    // ignore
+  }
   await wipeLocalData(userId);
 }

@@ -11,8 +11,10 @@ import type { Duplex } from "node:stream";
  */
 export class TogglableProxy {
   offline = false;
+  webSocketBlocked = false;
   private readonly server: http.Server;
   private readonly sockets = new Set<Duplex>();
+  private readonly upgraded = new Set<Duplex>();
 
   constructor(private readonly targetPort: number) {
     this.server = http.createServer((req, res) => {
@@ -42,8 +44,12 @@ export class TogglableProxy {
     });
     this.server.on("upgrade", (req, socket, head) => {
       this.sockets.add(socket);
-      socket.on("close", () => this.sockets.delete(socket));
-      if (this.offline) {
+      this.upgraded.add(socket);
+      socket.on("close", () => {
+        this.sockets.delete(socket);
+        this.upgraded.delete(socket);
+      });
+      if (this.offline || this.webSocketBlocked) {
         socket.destroy();
         return;
       }
@@ -60,6 +66,7 @@ export class TogglableProxy {
       upstream.on("close", () => this.sockets.delete(upstream));
       upstream.on("error", () => socket.destroy());
       socket.on("error", () => upstream.destroy());
+      socket.on("close", () => upstream.destroy());
     });
   }
 
@@ -74,6 +81,12 @@ export class TogglableProxy {
   setOffline(offline: boolean): void {
     this.offline = offline;
     if (offline) for (const socket of [...this.sockets]) socket.destroy();
+  }
+
+  /** Refuses and tears down WebSockets only; plain HTTP keeps flowing. */
+  setWebSocketBlocked(blocked: boolean): void {
+    this.webSocketBlocked = blocked;
+    if (blocked) for (const socket of [...this.upgraded]) socket.destroy();
   }
 
   async stop(): Promise<void> {

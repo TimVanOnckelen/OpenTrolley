@@ -1,114 +1,15 @@
+import { expect, test } from "@playwright/test";
+
 import {
-  expect,
-  request as playwrightRequest,
-  test,
-  type APIRequestContext,
-  type Browser,
-  type BrowserContext,
-  type Page,
-} from "@playwright/test";
-
-import { TogglableProxy } from "./proxy.js";
-
-const BACKEND_PORT = Number(process.env.E2E_PORT ?? 3457);
-const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
-const USER = {
-  email: "e2e@example.test",
-  password: "correct horse battery staple 42",
-  displayName: "E2E Sam",
-};
-const SHOTS = process.env.E2E_SCREENSHOT_DIR;
-
-async function shot(page: Page, name: string): Promise<void> {
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` });
-}
-
-/** First-run setup on the first call, sign-in afterwards (same cookie jar as the page). */
-async function signIn(api: APIRequestContext): Promise<void> {
-  const setup = await api.post("/api/v1/setup", {
-    data: { ...USER, householdName: "E2E household" },
-  });
-  if (setup.ok()) return;
-  const login = await api.post("/api/v1/auth/login", {
-    data: { email: USER.email, password: USER.password },
-  });
-  expect(login.ok(), await login.text()).toBe(true);
-}
-
-const status = (page: Page) => page.getByTestId("sync-status");
-
-async function addItem(page: Page, text: string): Promise<void> {
-  const input = page.getByRole("combobox", { name: "Add an item" });
-  await input.fill(text);
-  await input.press("Enter");
-}
-
-/** A browser profile ("device") behind its own network switch. */
-interface Device {
-  context: BrowserContext;
-  page: Page;
-  setOffline(offline: boolean): Promise<void>;
-  close(): Promise<void>;
-}
-
-async function newDevice(browser: Browser): Promise<Device> {
-  const proxy = new TogglableProxy(BACKEND_PORT);
-  const baseURL = await proxy.start();
-  const context = await browser.newContext({ baseURL });
-  await signIn(context.request);
-  const page = await context.newPage();
-  return {
-    context,
-    page,
-    async setOffline(offline) {
-      proxy.setOffline(offline);
-      // Also flips navigator.onLine / online and offline events, like a real browser.
-      await context.setOffline(offline);
-    },
-    async close() {
-      await context.close();
-      await proxy.stop();
-    },
-  };
-}
-
-async function waitForServiceWorker(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-  });
-  // The app shell is precached; reload so the page is controlled by the worker.
-  await page.waitForFunction(async () => (await caches.keys()).length > 0);
-  await page.reload();
-  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-}
-
-/** Ground truth straight from the backend, bypassing any device. */
-async function serverApi(): Promise<APIRequestContext> {
-  const api = await playwrightRequest.newContext({ baseURL: BACKEND_URL });
-  await signIn(api);
-  return api;
-}
-
-async function serverItems(api: APIRequestContext, name: string) {
-  const lists = (await (await api.get("/api/v1/lists")).json()) as {
-    lists: { id: string; name: string }[];
-  };
-  const id = lists.lists.find((l) => l.name === name)!.id;
-  const res = await api.get(`/api/v1/lists/${id}/items`);
-  const { items } = (await res.json()) as {
-    items: { name: string; checked: boolean; quantity: string | null }[];
-  };
-  return items;
-}
-
-async function createList(page: Page, name: string): Promise<void> {
-  await page.goto("/lists");
-  await page.getByRole("button", { name: "Create list" }).first().click();
-  await page.getByLabel(/^List name/).fill(name);
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByRole("link", { name: new RegExp(name) }).click();
-  await expect(status(page)).toHaveAttribute("data-state", "synced");
-}
+  addItem,
+  createList,
+  newDevice,
+  serverApi,
+  serverItems,
+  shot,
+  status,
+  waitForServiceWorker,
+} from "./helpers.js";
 
 test.describe.configure({ mode: "serial" });
 
