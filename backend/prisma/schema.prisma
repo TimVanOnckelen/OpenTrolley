@@ -127,8 +127,12 @@ model Session {
 
 /// One row per household; `lastSeq` is the last assigned serverSeq.
 model HouseholdSeq {
-  householdId String @id @db.Uuid
-  lastSeq     BigInt @default(0)
+  householdId      String @id @db.Uuid
+  lastSeq          BigInt @default(0)
+  /// Tombstone purge horizon: every tombstone with serverSeq <= this value may
+  /// have been physically deleted by retention cleanup. Sync clients whose
+  /// cursor is older than this must resynchronize (`resync_required`).
+  purgedThroughSeq BigInt @default(0)
 
   @@map("household_seq")
 }
@@ -357,4 +361,36 @@ model OidcLoginState {
   user            User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("oidc_login_states")
+}
+
+// ---------------------------------------------------------------------------
+// Runtime settings and scheduled jobs (OT-013)
+// ---------------------------------------------------------------------------
+
+/// Runtime-editable deployment settings. Environment variables override (and
+/// lock) rows here; secret values are never returned by the API.
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  updatedBy String?  @db.Uuid
+
+  @@map("settings")
+}
+
+/// One execution of a scheduled/manual maintenance job.
+model JobRun {
+  id         String    @id @default(uuid()) @db.Uuid
+  name       String
+  /// "schedule" or "manual".
+  trigger    String
+  /// "running", "success" or "failed".
+  status     String
+  startedAt  DateTime  @default(now()) @db.Timestamptz(3)
+  finishedAt DateTime? @db.Timestamptz(3)
+  counts     Json      @default("{}")
+  error      String?
+
+  @@index([name, startedAt])
+  @@map("job_runs")
 }

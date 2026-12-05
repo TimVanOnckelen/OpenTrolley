@@ -1094,6 +1094,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Household and runtime settings (admin+)
+         * @description Secrets are never returned; `isSet` reports whether one exists. Settings overridden by an environment variable are `locked`.
+         */
+        get: operations["getAdminSettings"];
+        /**
+         * Update household name and runtime settings (admin+)
+         * @description `null` resets a setting to its default (or clears a secret). Locked settings are refused with `setting_locked`; tombstone retention below 30 days is a validation error.
+         */
+        put: operations["updateAdminSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Operational status (admin+) */
+        get: operations["getAdminStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/jobs/{name}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run a maintenance job now (admin+)
+         * @description Runs synchronously and records a job run. A job that is already running yields `job_running`.
+         */
+        post: operations["runAdminJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1673,6 +1734,105 @@ export interface components {
         };
         OidcIdentityList: {
             identities: components["schemas"]["OidcIdentity"][];
+        };
+        SettingValue: string | number | null;
+        AdminSetting: {
+            key: string;
+            /** @enum {string} */
+            group: "retention" | "push" | "oidc";
+            /** @enum {string} */
+            type: "int" | "string";
+            secret: boolean;
+            value: components["schemas"]["SettingValue"];
+            isSet: boolean;
+            /** @description Controlled by the environment; cannot be changed here. */
+            locked: boolean;
+            /** @enum {string} */
+            source: "env" | "database" | "default";
+            default: components["schemas"]["SettingValue"];
+            min: number | null;
+            max: number | null;
+            envOnly: boolean;
+            /** @description Name of the overriding environment variable. */
+            env: string;
+        };
+        RetentionSettings: {
+            completedItemsDays: number;
+            activityDays: number;
+            tombstoneDays: number;
+        };
+        AdminSettings: {
+            household: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            settings: components["schemas"]["AdminSetting"][];
+            retention: components["schemas"]["RetentionSettings"];
+        };
+        UpdateAdminSettingsRequest: {
+            householdName?: string;
+            settings?: {
+                [key: string]: components["schemas"]["SettingValue"];
+            };
+        };
+        JobRun: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @enum {string} */
+            trigger: "schedule" | "manual";
+            /** @enum {string} */
+            status: "running" | "success" | "failed";
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            finishedAt: string | null;
+            counts: {
+                [key: string]: number;
+            };
+            error: string | null;
+        };
+        AdminStatus: {
+            version: string;
+            database: {
+                ok: boolean;
+            };
+            migrations: {
+                applied: number;
+                pending: number;
+                latest: string | null;
+            };
+            jobs: {
+                name: string;
+                /** @description Cron expression (server time zone). */
+                schedule: string;
+                enabled: boolean;
+                lastRun: components["schemas"]["JobRun"] | null;
+            }[];
+            jobRuns: components["schemas"]["JobRun"][];
+            counts: {
+                members: number;
+                lists: number;
+                activeItems: number;
+                completedItems: number;
+                tombstones: number;
+                activityEvents: number;
+                recents: number;
+            };
+            sync: {
+                /** @description Cursors older than this require a full resync. */
+                purgedThroughSeq: string;
+            };
+            oidc: {
+                configured: boolean;
+                localLoginEnabled: boolean;
+            };
+            push: {
+                webPushConfigured: boolean;
+                expoConfigured: boolean;
+            };
+            retention: components["schemas"]["RetentionSettings"];
         };
     };
     responses: {
@@ -3558,6 +3718,104 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getAdminSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    updateAdminSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAdminSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getAdminStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    runAdminJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: "retention-cleanup" | "auth-cleanup";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recorded run (status may be `failed`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        run: components["schemas"]["JobRun"];
+                    };
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];

@@ -1,16 +1,12 @@
 import {
   AppShell,
   Button,
-  EmptyState,
   Icon,
-  Skeleton,
-  Spinner,
   useTheme,
   type IconName,
   type NavItem,
   type ThemePreference,
 } from "@opentrolley/ui";
-import { useState } from "react";
 import {
   Link,
   Navigate,
@@ -20,48 +16,22 @@ import {
   useLocation,
 } from "react-router";
 
-interface Section {
-  id: string;
-  label: string;
-  icon: IconName;
-  description: string;
-}
+import { useI18n, type Locale, type MessageKey } from "./i18n.js";
+import { CategoriesPage } from "./pages/CategoriesPage.js";
+import { InvitesPage } from "./pages/InvitesPage.js";
+import { MembersPage } from "./pages/MembersPage.js";
+import { RecoveryPage } from "./pages/RecoveryPage.js";
+import { SettingsPage } from "./pages/SettingsPage.js";
+import { StatusPage } from "./pages/StatusPage.js";
+import { SessionGate } from "./session.js";
 
-// Admin UI is English-only for now; strings are centralized here to ease later localization.
-const SECTIONS: Section[] = [
-  {
-    id: "members",
-    label: "Members",
-    icon: "users",
-    description:
-      "Household members, roles and account recovery will be managed here.",
-  },
-  {
-    id: "invites",
-    label: "Invites",
-    icon: "mail",
-    description: "Create, share and revoke invitation links here.",
-  },
-  {
-    id: "categories",
-    label: "Categories",
-    icon: "tag",
-    description:
-      "Default shopping categories and their order will be configured here.",
-  },
-  {
-    id: "settings",
-    label: "Settings",
-    icon: "settings",
-    description:
-      "Authentication, push, retention and backup settings will live here.",
-  },
-  {
-    id: "status",
-    label: "Status",
-    icon: "pulse",
-    description: "Operational health of the server.",
-  },
+const SECTIONS: { id: string; label: MessageKey; icon: IconName }[] = [
+  { id: "members", label: "nav.members", icon: "users" },
+  { id: "invites", label: "nav.invites", icon: "mail" },
+  { id: "recovery", label: "nav.recovery", icon: "check" },
+  { id: "categories", label: "nav.categories", icon: "tag" },
+  { id: "settings", label: "nav.settings", icon: "settings" },
+  { id: "status", label: "nav.status", icon: "pulse" },
 ];
 
 const THEME_NEXT: Record<ThemePreference, ThemePreference> = {
@@ -71,23 +41,40 @@ const THEME_NEXT: Record<ThemePreference, ThemePreference> = {
 };
 
 function ThemeToggle() {
+  const { t } = useI18n();
   const { preference, setPreference } = useTheme();
   return (
     <Button
       variant="secondary"
       onClick={() => setPreference(THEME_NEXT[preference])}
-      aria-label={`Theme: ${preference}. Activate to change.`}
+      aria-label={t("app.themeHint", { mode: preference })}
     >
-      Theme: {preference}
+      {t("app.theme", { mode: preference })}
+    </Button>
+  );
+}
+
+function LocaleToggle() {
+  const { t, locale, setLocale } = useI18n();
+  const next: Locale = locale === "en" ? "nl" : "en";
+  return (
+    <Button
+      variant="ghost"
+      lang={next}
+      aria-label={`${t("app.language")}: ${next.toUpperCase()}`}
+      onClick={() => setLocale(next)}
+    >
+      {next.toUpperCase()}
     </Button>
   );
 }
 
 function AdminLayout() {
+  const { t } = useI18n();
   const { pathname } = useLocation();
   const navItems: NavItem[] = SECTIONS.map((s) => ({
     id: s.id,
-    label: s.label,
+    label: t(s.label),
     href: `/${s.id}`,
     icon: <Icon name={s.icon} />,
     current: pathname.startsWith(`/${s.id}`),
@@ -96,12 +83,18 @@ function AdminLayout() {
     <AppShell
       brand={
         <>
-          <Icon name="cart" /> OpenTrolley admin
+          <Icon name="cart" /> {t("app.title")}
         </>
       }
-      navLabel="Admin navigation"
+      navLabel={t("app.nav")}
+      skipLabel={t("app.skip")}
       navItems={navItems}
-      actions={<ThemeToggle />}
+      actions={
+        <>
+          <LocaleToggle />
+          <ThemeToggle />
+        </>
+      }
       renderLink={({ item, className, children, ...rest }) => (
         <Link to={item.href} className={className} {...rest}>
           {children}
@@ -113,70 +106,26 @@ function AdminLayout() {
   );
 }
 
-function SectionPage({ section }: { section: Section }) {
-  const [loading, setLoading] = useState(false);
-
-  if (section.id === "status") {
-    return (
-      <>
-        <h1>{section.label}</h1>
-        <p className="lead">{section.description}</p>
-        <div className="row">
-          <Button
-            variant="secondary"
-            loading={loading}
-            onClick={() => setLoading((v) => !v)}
-          >
-            Toggle loading demo
-          </Button>
-        </div>
-        {loading ? (
-          <div aria-busy="true">
-            <Spinner label="Checking server status" />
-            <Skeleton height="4rem" />
-          </div>
-        ) : (
-          <ul className="status-grid">
-            <li>
-              <strong>API</strong>
-              <p>
-                <span className="badge">Placeholder</span> Not connected yet
-              </p>
-            </li>
-            <li>
-              <strong>Database</strong>
-              <p>
-                <span className="badge">Placeholder</span> Not connected yet
-              </p>
-            </li>
-          </ul>
-        )}
-      </>
-    );
-  }
-
+export function AdminApp({
+  redirect,
+}: {
+  /** Test seam: replaces the redirect to the main app's /login. */
+  redirect?: (path: string) => void;
+}) {
   return (
-    <>
-      <h1>{section.label}</h1>
-      <EmptyState
-        icon={<Icon name={section.icon} size={40} />}
-        title={`${section.label} are coming soon`}
-        description={section.description}
-      />
-    </>
-  );
-}
-
-export function AdminApp() {
-  return (
-    <Routes>
-      <Route element={<AdminLayout />}>
-        <Route index element={<Navigate to="/members" replace />} />
-        {SECTIONS.map((s) => (
-          <Route key={s.id} path={s.id} element={<SectionPage section={s} />} />
-        ))}
-        <Route path="*" element={<Navigate to="/members" replace />} />
-      </Route>
-    </Routes>
+    <SessionGate {...(redirect ? { redirect } : {})}>
+      <Routes>
+        <Route element={<AdminLayout />}>
+          <Route index element={<Navigate to="/members" replace />} />
+          <Route path="members" element={<MembersPage />} />
+          <Route path="invites" element={<InvitesPage />} />
+          <Route path="recovery" element={<RecoveryPage />} />
+          <Route path="categories" element={<CategoriesPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route path="status" element={<StatusPage />} />
+          <Route path="*" element={<Navigate to="/members" replace />} />
+        </Route>
+      </Routes>
+    </SessionGate>
   );
 }

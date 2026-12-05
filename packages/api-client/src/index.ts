@@ -32,3 +32,12 @@ export type Category = Schemas["Category"];
 export type ListCategoryOrder = Schemas["ListCategoryOrder"];
 export type ActivityEvent = Schemas["ActivityEvent"];
 export type ActivityPage = Schemas["ActivityPage"];
+
+export type AdminSettings = Schemas["AdminSettings"];
+export type AdminSetting = Schemas["AdminSetting"];
+export type AdminStatus = Schemas["AdminStatus"];
+export type JobRun = Schemas["JobRun"];
+export type Invitation = Schemas["Invitation"];
+export type CreatedInvitation = Schemas["CreatedInvitation"];
+export type Member = Schemas["Member"];
+export type RecoveryLink = Schemas["RecoveryLink"];

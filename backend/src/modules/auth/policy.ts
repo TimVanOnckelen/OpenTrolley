@@ -28,6 +28,9 @@ export const actionPolicy = {
   "oidc.configure": "admin",
   "push.configure": "admin",
   "retention.configure": "admin",
+  "household.manage": "admin",
+  "admin.status": "admin",
+  "jobs.run": "admin",
   // Owner only
   "backup.export": "owner",
   "backup.restore": "owner",

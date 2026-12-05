@@ -2055,6 +2055,108 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /api/v1/admin/settings:
+    get:
+      operationId: getAdminSettings
+      summary: Household and runtime settings (admin+)
+      description: Secrets are never returned; `isSet` reports whether one exists. Settings overridden by an environment variable are `locked`.
+      tags: [admin]
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: updateAdminSettings
+      summary: Update household name and runtime settings (admin+)
+      description: "`null` resets a setting to its default (or clears a secret). Locked settings are refused with `setting_locked`; tombstone retention below 30 days is a validation error."
+      tags: [admin]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAdminSettingsRequest"
+      responses:
+        "204":
+          description: Updated.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/admin/status:
+    get:
+      operationId: getAdminStatus
+      summary: Operational status (admin+)
+      tags: [admin]
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/jobs/{name}/run:
+    post:
+      operationId: runAdminJob
+      summary: Run a maintenance job now (admin+)
+      description: Runs synchronously and records a job run. A job that is already running yields `job_running`.
+      tags: [admin]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [retention-cleanup, auth-cleanup]
+      responses:
+        "200":
+          description: The recorded run (status may be `failed`).
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [run]
+                properties:
+                  run:
+                    $ref: "#/components/schemas/JobRun"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 components:
   securitySchemes:
     cookieAuth:
@@ -3572,3 +3674,258 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/OidcIdentity"
+    SettingValue:
+      type:
+        - string
+        - integer
+        - "null"
+    AdminSetting:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          key,
+          group,
+          type,
+          secret,
+          value,
+          isSet,
+          locked,
+          source,
+          default,
+          min,
+          max,
+          envOnly,
+          env,
+        ]
+      properties:
+        key:
+          type: string
+        group:
+          type: string
+          enum: [retention, push, oidc]
+        type:
+          type: string
+          enum: [int, string]
+        secret:
+          type: boolean
+        value:
+          $ref: "#/components/schemas/SettingValue"
+        isSet:
+          type: boolean
+        locked:
+          type: boolean
+          description: Controlled by the environment; cannot be changed here.
+        source:
+          type: string
+          enum: [env, database, default]
+        default:
+          $ref: "#/components/schemas/SettingValue"
+        min:
+          type:
+            - integer
+            - "null"
+        max:
+          type:
+            - integer
+            - "null"
+        envOnly:
+          type: boolean
+        env:
+          type: string
+          description: Name of the overriding environment variable.
+    RetentionSettings:
+      type: object
+      additionalProperties: false
+      required: [completedItemsDays, activityDays, tombstoneDays]
+      properties:
+        completedItemsDays:
+          type: integer
+        activityDays:
+          type: integer
+        tombstoneDays:
+          type: integer
+    AdminSettings:
+      type: object
+      additionalProperties: false
+      required: [household, settings, retention]
+      properties:
+        household:
+          type: object
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        settings:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminSetting"
+        retention:
+          $ref: "#/components/schemas/RetentionSettings"
+    UpdateAdminSettingsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        householdName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        settings:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/SettingValue"
+    JobRun:
+      type: object
+      additionalProperties: false
+      required:
+        [id, name, trigger, status, startedAt, finishedAt, counts, error]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        trigger:
+          type: string
+          enum: [schedule, manual]
+        status:
+          type: string
+          enum: [running, success, failed]
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+        error:
+          type:
+            - string
+            - "null"
+    AdminStatus:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          version,
+          database,
+          migrations,
+          jobs,
+          jobRuns,
+          counts,
+          sync,
+          oidc,
+          push,
+          retention,
+        ]
+      properties:
+        version:
+          type: string
+        database:
+          type: object
+          additionalProperties: false
+          required: [ok]
+          properties:
+            ok:
+              type: boolean
+        migrations:
+          type: object
+          additionalProperties: false
+          required: [applied, pending, latest]
+          properties:
+            applied:
+              type: integer
+            pending:
+              type: integer
+            latest:
+              type:
+                - string
+                - "null"
+        jobs:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, schedule, enabled, lastRun]
+            properties:
+              name:
+                type: string
+              schedule:
+                type: string
+                description: Cron expression (server time zone).
+              enabled:
+                type: boolean
+              lastRun:
+                oneOf:
+                  - $ref: "#/components/schemas/JobRun"
+                  - type: "null"
+        jobRuns:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobRun"
+        counts:
+          type: object
+          additionalProperties: false
+          required:
+            [
+              members,
+              lists,
+              activeItems,
+              completedItems,
+              tombstones,
+              activityEvents,
+              recents,
+            ]
+          properties:
+            members:
+              type: integer
+            lists:
+              type: integer
+            activeItems:
+              type: integer
+            completedItems:
+              type: integer
+            tombstones:
+              type: integer
+            activityEvents:
+              type: integer
+            recents:
+              type: integer
+        sync:
+          type: object
+          additionalProperties: false
+          required: [purgedThroughSeq]
+          properties:
+            purgedThroughSeq:
+              type: string
+              pattern: ^[0-9]+$
+              description: Cursors older than this require a full resync.
+        oidc:
+          type: object
+          additionalProperties: false
+          required: [configured, localLoginEnabled]
+          properties:
+            configured:
+              type: boolean
+            localLoginEnabled:
+              type: boolean
+        push:
+          type: object
+          additionalProperties: false
+          required: [webPushConfigured, expoConfigured]
+          properties:
+            webPushConfigured:
+              type: boolean
+            expoConfigured:
+              type: boolean
+        retention:
+          $ref: "#/components/schemas/RetentionSettings"
