@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
+import { errors } from "../../errors.js";
 import { parseInput } from "../../http.js";
 import { requireAction } from "../auth/guards.js";
 import { rateLimitFor } from "../auth/routes.js";
@@ -29,6 +30,9 @@ function* slices(body: Buffer, size = 64 * 1024): Generator<Buffer> {
     yield body.subarray(offset, offset + size);
   }
 }
+
+// At most one restore (scrypt + big transaction) at a time per process.
+let restoreInFlight = false;
 
 export async function backupRoutes(app: FastifyInstance): Promise<void> {
   // Owner-only, authenticated (and CSRF-checked) download. POST so the
@@ -75,12 +79,24 @@ export async function backupRoutes(app: FastifyInstance): Promise<void> {
     },
     async (request) => {
       const body = parseInput(restoreBody, request.body);
-      const summary = await restoreBackup(app.prisma, app.config, body.backup, {
-        passphrase: body.passphrase,
-        ownerPassword: body.ownerPassword,
-        restoreOidcLinks: body.restoreOidcLinks,
-        dryRun: body.dryRun,
-      });
+      if (restoreInFlight) {
+        throw errors.conflict(
+          "restore_in_progress",
+          "Another restore is already running.",
+        );
+      }
+      restoreInFlight = true;
+      let summary;
+      try {
+        summary = await restoreBackup(app.prisma, app.config, body.backup, {
+          passphrase: body.passphrase,
+          ownerPassword: body.ownerPassword,
+          restoreOidcLinks: body.restoreOidcLinks,
+          dryRun: body.dryRun,
+        });
+      } finally {
+        restoreInFlight = false;
+      }
       request.log.info(
         {
           event: "backup_restored",

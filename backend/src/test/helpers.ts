@@ -33,7 +33,22 @@ export function migrateTestDatabase(): void {
   );
 }
 
+export function assertTestDatabase(url: string | undefined): void {
+  let name = "";
+  try {
+    name = decodeURIComponent(new URL(url ?? "").pathname.slice(1));
+  } catch {
+    // fall through to refusal
+  }
+  if (!name.includes("test") && !name.startsWith("ot_")) {
+    throw new Error(
+      `Refusing to reset database "${name}": its name must contain "test" or start with "ot_".`,
+    );
+  }
+}
+
 export async function resetDatabase(): Promise<void> {
+  assertTestDatabase(TEST_DATABASE_URL);
   const prisma = new PrismaClient({
     datasources: { db: { url: TEST_DATABASE_URL! } },
   });

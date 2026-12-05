@@ -45,18 +45,25 @@ export const backupError = (
 ): AppError => new AppError(status, code, message, details);
 
 /** Deterministic JSON: object keys sorted, no whitespace. */
-export function canonicalJson(value: unknown): string {
+export const MAX_JSON_DEPTH = 32;
+
+export function canonicalJson(value: unknown, depth = 0): string {
+  if (depth > MAX_JSON_DEPTH) {
+    throw backupError("backup_invalid", "The backup is nested too deeply.");
+  }
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value) ?? "null";
   }
   if (Array.isArray(value)) {
-    return `[${value.map((entry) => canonicalJson(entry)).join(",")}]`;
+    return `[${value.map((entry) => canonicalJson(entry, depth + 1)).join(",")}]`;
   }
   const record = value as Record<string, unknown>;
   const parts: string[] = [];
   for (const key of Object.keys(record).sort()) {
     if (record[key] === undefined) continue;
-    parts.push(`${JSON.stringify(key)}:${canonicalJson(record[key])}`);
+    parts.push(
+      `${JSON.stringify(key)}:${canonicalJson(record[key], depth + 1)}`,
+    );
   }
   return `{${parts.join(",")}}`;
 }

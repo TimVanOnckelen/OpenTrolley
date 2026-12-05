@@ -101,6 +101,26 @@ function checkConsistency(data: BackupData): void {
     "recent keys",
   );
   unique(
+    data.recents.map((r) => r.id),
+    "recent ids",
+  );
+  unique(
+    data.activity.map((a) => a.id),
+    "activity ids",
+  );
+  unique(
+    data.externalIdentities.map((e) => e.id),
+    "external identity ids",
+  );
+  unique(
+    data.notificationPreferences.map((p) => p.userId),
+    "notification preferences",
+  );
+  unique(
+    data.settings.map((s) => s.key),
+    "settings",
+  );
+  unique(
     data.activity.map((a) => a.serverSeq),
     "activity sequence numbers",
   );
@@ -256,11 +276,16 @@ export async function restoreBackup(
 
   const settings = data.settings.filter((row) => {
     const def = findSetting(row.key);
+    const n = Number(row.value);
     if (
       !def ||
       def.secret ||
       def.envOnly ||
-      !exportableSettingKeys.has(row.key)
+      !exportableSettingKeys.has(row.key) ||
+      (def.type === "int" &&
+        (!/^\d{1,9}$/.test(row.value) ||
+          (def.min !== undefined && n < def.min) ||
+          (def.max !== undefined && n > def.max)))
     ) {
       warnings.push(`Setting "${row.key}" was skipped.`);
       return false;
@@ -516,7 +541,14 @@ export async function restoreBackup(
       { timeout: 10 * 60_000, maxWait: 15_000 },
     );
   } catch (error) {
-    if ((error as { code?: string }).code === "P2002") throw notFresh();
+    // A unique violation only means "not fresh" when something really claimed
+    // the server (the setup / restore race); otherwise it is a data problem.
+    if (
+      (error as { code?: string }).code === "P2002" &&
+      !(await isFresh(prisma))
+    ) {
+      throw notFresh();
+    }
     throw error;
   }
   return summary;
