@@ -36,6 +36,9 @@ export const catalogSearchIndex = createSearchIndex(catalog);
 
 export const MAX_QUANTITY = new Prisma.Decimal(100000);
 
+export const MAX_ITEMS_PER_LIST = 5000;
+export const MAX_FAVORITES = 500;
+
 export type DuplicateMode = "ask" | "merge" | "duplicate";
 
 // --- DTO -------------------------------------------------------------------
@@ -332,6 +335,9 @@ export async function createItem(
       return { item: merged, merged: true };
     }
 
+    if (open.length >= MAX_ITEMS_PER_LIST) {
+      throw errors.conflict("limit_reached", "This list has too many items.");
+    }
     const siblings = open.filter((i) => i.id !== input.id);
     const rank = resolveRank(siblings, input.placement);
     const item = await tx.shoppingItem.create({
@@ -672,6 +678,16 @@ export async function addFavorite(
     categoryId: input.categoryId ?? null,
     iconKey: input.iconKey ?? known?.iconKey ?? null,
   };
+  if (
+    (await prisma.favorite.count({ where: { userId: actor.userId } })) >=
+      MAX_FAVORITES &&
+    !(await prisma.favorite.findUnique({
+      where: { userId_key: { userId: actor.userId, key } },
+      select: { id: true },
+    }))
+  ) {
+    throw errors.conflict("limit_reached", "Too many favorites.");
+  }
   return prisma.favorite.upsert({
     where: { userId_key: { userId: actor.userId, key } },
     create: {

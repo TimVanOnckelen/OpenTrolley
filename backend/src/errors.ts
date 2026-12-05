@@ -39,5 +39,7 @@ export const errors = {
   ) => new AppError(403, code, message),
   notFound: (message = "Not found.", code = "not_found") =>
     new AppError(404, code, message),
+  unavailable: (message: string, code = "service_unavailable") =>
+    new AppError(503, code, message),
   conflict: (code: string, message: string) => new AppError(409, code, message),
 };

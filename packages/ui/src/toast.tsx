@@ -107,10 +107,12 @@ export function ToastProvider({
 
   const show = useCallback((options: ToastOptions) => {
     const id = nextId.current++;
-    setToasts((all) => [
-      ...all,
-      { tone: "info", duration: 5000, ...options, id },
-    ]);
+    // Keep at most two visible so a burst never covers the page on small screens.
+    setToasts((all) =>
+      [...all, { tone: "info" as const, duration: 5000, ...options, id }].slice(
+        -2,
+      ),
+    );
     return id;
   }, []);
 

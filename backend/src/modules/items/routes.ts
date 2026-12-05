@@ -4,7 +4,7 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 
 import { parseInput } from "../../http.js";
-import { requireRole } from "../auth/guards.js";
+import { requireAction } from "../auth/guards.js";
 import { categoryResolver } from "../categories/service.js";
 import {
   actorOf,
@@ -97,9 +97,10 @@ const favoriteBody = z.object({
 });
 
 export async function itemRoutes(app: FastifyInstance): Promise<void> {
-  const viewer = { preHandler: requireRole("viewer") };
-  const editor = { preHandler: requireRole("editor") };
-  const admin = { preHandler: requireRole("admin") };
+  const viewer = { preHandler: requireAction("list.read") };
+  const favorite = { preHandler: requireAction("favorite.write") };
+  const editor = { preHandler: requireAction("item.write") };
+  const admin = { preHandler: requireAction("recents.clear") };
 
   app.get("/api/v1/lists/:listId/items", viewer, async (request) => {
     const actor = actorOf(request);
@@ -283,13 +284,13 @@ export async function itemRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // Favorites are personal, so every role (viewers included) manages their own.
-  app.post("/api/v1/favorites", viewer, async (request, reply) => {
+  app.post("/api/v1/favorites", favorite, async (request, reply) => {
     const body = parseInput(favoriteBody, request.body);
     const favorite = await addFavorite(app.prisma, actorOf(request), body);
     return reply.code(201).send(favoriteDto(favorite));
   });
 
-  app.delete("/api/v1/favorites/:id", viewer, async (request, reply) => {
+  app.delete("/api/v1/favorites/:id", favorite, async (request, reply) => {
     const actor = actorOf(request);
     const { id } = parseInput(idParams, request.params);
     await app.prisma.favorite.deleteMany({

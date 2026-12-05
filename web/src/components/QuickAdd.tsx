@@ -78,8 +78,10 @@ export function QuickAdd({ listId }: { listId: string }) {
     inputRef.current?.focus();
   }
 
-  const add = (sendText: string, categoryId: string | null) =>
+  const add = (sendText: string, categoryId: string | null) => {
+    if (quickAdd.isPending) return;
     void submit(sendText, categoryId).catch(() => undefined);
+  };
 
   const addSuggestion = (s: Suggestion) =>
     add(textForSuggestion(text, s), s.categoryId);

@@ -130,7 +130,10 @@ export function unitLabel(
 export const catalogUnitOptions = catalogUnits;
 
 export function iconSvg(key: string | null | undefined): string | undefined {
-  return key ? (icons as Record<string, string>)[key] : undefined;
+  // Only own keys of the bundled, validated catalog: never prototype members.
+  return key && Object.hasOwn(icons, key)
+    ? (icons as Record<string, string>)[key]
+    : undefined;
 }
 
 export const itemIconKeys: string[] = Object.keys(icons)

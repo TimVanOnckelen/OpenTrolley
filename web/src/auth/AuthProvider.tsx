@@ -52,6 +52,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
           resetApiClient();
+          // Do not leak the previous user's data into the next session.
+          qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "session" });
           return null;
         }
         throw error;

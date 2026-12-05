@@ -210,8 +210,7 @@ export function useCategoryOrder(listId: string, locale: Locale) {
     queryFn: () =>
       unwrap(
         api().GET("/api/v1/lists/{id}/category-order", {
-          // `locale` is accepted by the server but not yet declared in the contract.
-          params: { path: { id: listId }, query: { locale } as never },
+          params: { path: { id: listId }, query: { locale } },
         }),
       ),
   });
@@ -253,6 +252,7 @@ export function useResetCategoryOrder(listId: string) {
 /* ------------------------------------------------------------------ items */
 
 export function useItems(listId: string, options: { poll?: number } = {}) {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: keys.items(listId),
     queryFn: async () =>
@@ -263,7 +263,13 @@ export function useItems(listId: string, options: { poll?: number } = {}) {
           }),
         )
       ).items,
-    refetchInterval: options.poll ?? false,
+    // Do not poll while local changes are in flight: the response could predate them.
+    refetchInterval: options.poll
+      ? () =>
+          qc.isMutating({ mutationKey: itemMutationKey(listId) }) > 0
+            ? false
+            : options.poll!
+      : false,
     refetchOnWindowFocus: true,
   });
 }
@@ -324,6 +330,8 @@ export function useAddFavorite() {
   });
 }
 
+const itemMutationKey = (listId: string) => ["item-mutation", listId] as const;
+
 function patchItems(
   qc: QueryClient,
   listId: string,
@@ -342,7 +350,9 @@ function useOptimisticItem<V>(
 ) {
   const qc = useQueryClient();
   const onError = useErrorToast();
+  const mutationKey = itemMutationKey(listId);
   return useMutation({
+    mutationKey,
     mutationFn,
     onMutate: async (v: V) => {
       await qc.cancelQueries({ queryKey: keys.items(listId) });
@@ -354,12 +364,16 @@ function useOptimisticItem<V>(
       if (ctx?.previous) qc.setQueryData(keys.items(listId), ctx.previous);
       onError(error);
     },
-    onSettled: () =>
-      Promise.all([
+    // Refetch only once the last in-flight mutation settles; an earlier refetch
+    // would overwrite the optimistic state of the mutations still running.
+    onSettled: () => {
+      if (qc.isMutating({ mutationKey }) > 1) return;
+      return Promise.all([
         qc.invalidateQueries({ queryKey: keys.items(listId) }),
         qc.invalidateQueries({ queryKey: ["lists"] }),
         qc.invalidateQueries({ queryKey: ["suggestions"] }),
-      ]),
+      ]);
+    },
   });
 }
 

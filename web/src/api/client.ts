@@ -78,3 +78,11 @@ export async function unwrap<D>(promise: Promise<Result<D>>): Promise<D> {
   }
   return result.data as D;
 }
+
+/** Stable machine-readable code of an API error body, if any. */
+export function errorCode(error: unknown): string {
+  return (
+    (error as { error?: { code?: string } } | undefined)?.error?.code ??
+    "network_error"
+  );
+}

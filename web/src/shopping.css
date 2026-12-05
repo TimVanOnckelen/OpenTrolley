@@ -216,6 +216,7 @@
 }
 .item {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--ot-space-3);
   min-height: 3.5rem;
@@ -274,9 +275,9 @@
 }
 .item__main {
   display: flex;
-  flex: 1;
+  flex: 1 1 6rem;
   flex-direction: column;
-  min-width: 0;
+  min-width: 6rem;
 }
 .item__name {
   font-weight: var(--ot-font-weight-semibold);
@@ -287,6 +288,7 @@
   font-size: var(--ot-font-size-sm);
 }
 .stepper {
+  margin-inline-start: auto;
   display: inline-flex;
   align-items: center;
   gap: var(--ot-space-1);

@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import { parseInput } from "../../http.js";
-import { requireRole } from "../auth/guards.js";
+import { requireAction } from "../auth/guards.js";
 import {
   actorOf,
   idParams,
@@ -38,8 +38,8 @@ const patchBody = z.object({
 });
 
 export async function categoryRoutes(app: FastifyInstance): Promise<void> {
-  const viewer = { preHandler: requireRole("viewer") };
-  const admin = { preHandler: requireRole("admin") };
+  const viewer = { preHandler: requireAction("category.read") };
+  const admin = { preHandler: requireAction("category.manage") };
 
   app.get("/api/v1/categories", viewer, async (request) => {
     const actor = actorOf(request);

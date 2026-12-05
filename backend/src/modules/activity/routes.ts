@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { errors } from "../../errors.js";
 import { parseInput } from "../../http.js";
-import { requireRole } from "../auth/guards.js";
+import { requireAction } from "../auth/guards.js";
 import { actorOf, seqString, uuidSchema } from "../common/core.js";
 
 const query = z.object({
@@ -22,7 +22,7 @@ export async function activityRoutes(app: FastifyInstance): Promise<void> {
   // without notes, so there is nothing to redact per role.
   app.get(
     "/api/v1/activity",
-    { preHandler: requireRole("viewer") },
+    { preHandler: requireAction("activity.read") },
     async (request) => {
       const actor = actorOf(request);
       const { limit, cursor, listId, targetType } = parseInput(

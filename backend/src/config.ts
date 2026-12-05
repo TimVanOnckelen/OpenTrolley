@@ -57,6 +57,15 @@ const envSchema = z.object({
     .default(24 * 14),
   ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().positive().default(15),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().positive().default(90),
+  /** "false" disables password sign-in (requires OIDC to be configured). */
+  LOCAL_LOGIN_ENABLED: boolString.default(true),
+  OIDC_ISSUER: z.string().url().optional(),
+  OIDC_CLIENT_ID: z.string().min(1).optional(),
+  OIDC_CLIENT_SECRET: z.string().min(1).optional(),
+  /** Defaults to `${PUBLIC_URL}/api/v1/auth/oidc/callback`. */
+  OIDC_REDIRECT_URI: z.string().url().optional(),
+  OIDC_BUTTON_LABEL: z.string().min(1).max(60).default("Sign in with SSO"),
+  OIDC_SCOPES: z.string().default("openid email profile"),
   LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   LOGIN_RATE_LIMIT_WINDOW_SECONDS: z.coerce
     .number()
@@ -64,6 +73,15 @@ const envSchema = z.object({
     .positive()
     .default(60),
 });
+
+export type OidcConfig = {
+  issuer: string;
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+  buttonLabel: string;
+  scopes: string;
+};
 
 export type Config = {
   nodeEnv: "development" | "test" | "production";
@@ -85,6 +103,9 @@ export type Config = {
   accessTokenTtlMs: number;
   refreshTokenTtlMs: number;
   loginRateLimit: { max: number; windowMs: number };
+  localLoginEnabled: boolean;
+  /** Present only when OIDC is fully configured. */
+  oidc: OidcConfig | undefined;
 };
 
 export function loadConfig(
@@ -102,6 +123,38 @@ export function loadConfig(
     throw new Error(`Invalid configuration:\n${problems}`);
   }
   const e = parsed.data;
+  const oidcParts = [e.OIDC_ISSUER, e.OIDC_CLIENT_ID, e.OIDC_CLIENT_SECRET];
+  if (oidcParts.some(Boolean) && !oidcParts.every(Boolean)) {
+    throw new Error(
+      "Invalid configuration:\n  OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET must be set together",
+    );
+  }
+  let oidc: OidcConfig | undefined;
+  if (e.OIDC_ISSUER && e.OIDC_CLIENT_ID && e.OIDC_CLIENT_SECRET) {
+    const redirectUri =
+      e.OIDC_REDIRECT_URI ??
+      (e.PUBLIC_URL
+        ? `${e.PUBLIC_URL.replace(/\/+$/, "")}/api/v1/auth/oidc/callback`
+        : undefined);
+    if (!redirectUri) {
+      throw new Error(
+        "Invalid configuration:\n  OIDC_REDIRECT_URI (or PUBLIC_URL) is required when OIDC is configured",
+      );
+    }
+    oidc = {
+      issuer: e.OIDC_ISSUER,
+      clientId: e.OIDC_CLIENT_ID,
+      clientSecret: e.OIDC_CLIENT_SECRET,
+      redirectUri,
+      buttonLabel: e.OIDC_BUTTON_LABEL,
+      scopes: e.OIDC_SCOPES,
+    };
+  }
+  if (!e.LOCAL_LOGIN_ENABLED && !oidc) {
+    throw new Error(
+      "Invalid configuration:\n  LOCAL_LOGIN_ENABLED=false requires OIDC to be configured",
+    );
+  }
   const hour = 3_600_000;
   return {
     nodeEnv: e.NODE_ENV,
@@ -130,5 +183,7 @@ export function loadConfig(
       max: e.LOGIN_RATE_LIMIT_MAX,
       windowMs: e.LOGIN_RATE_LIMIT_WINDOW_SECONDS * 1000,
     },
+    localLoginEnabled: e.LOCAL_LOGIN_ENABLED,
+    oidc,
   };
 }

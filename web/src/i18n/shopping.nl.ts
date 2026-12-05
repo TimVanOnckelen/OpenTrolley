@@ -18,7 +18,6 @@ export const shoppingNl: Record<keyof typeof shoppingEn, string> = {
   "error.notFound": "Dit bestaat niet meer. Het is mogelijk verwijderd.",
   "error.conflict":
     "Iemand anders heeft dit tegelijk gewijzigd. Probeer het opnieuw.",
-  "error.generic": "Er ging iets mis. Probeer het opnieuw.",
   "error.serverTitle": "De server is niet bereikbaar",
   "error.serverText": "Controleer je verbinding en probeer het opnieuw.",
 

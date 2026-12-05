@@ -14,7 +14,6 @@ export const shoppingEn = {
   "error.forbidden": "You do not have permission to do that.",
   "error.notFound": "That no longer exists. It may have been removed.",
   "error.conflict": "Someone else changed this at the same time. Try again.",
-  "error.generic": "Something went wrong. Please try again.",
   "error.serverTitle": "Cannot reach the server",
   "error.serverText": "Check your connection and try again.",
 

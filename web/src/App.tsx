@@ -11,9 +11,10 @@ import {
 import { ActivityPage } from "./activity/ActivityPage.js";
 import { AuthProvider, RequireSession } from "./auth/AuthProvider.js";
 import { useI18n } from "./i18n/index.js";
+import { InvitePage, LoginPage, RecoverPage, SetupPage } from "./auth-pages.js";
 import { ListDetailPage } from "./list/ListDetailPage.js";
 import { ListsPage } from "./lists/ListsPage.js";
-import { LoginPage, NotFoundPage, SettingsPage, SetupPage } from "./pages.js";
+import { NotFoundPage, SettingsPage } from "./pages.js";
 import { ShoppingModePage } from "./shop/ShoppingModePage.js";
 
 function ShellLayout() {
@@ -75,6 +76,8 @@ export function App() {
           <Route path="/" element={<Navigate to="/lists" replace />} />
           <Route path="/setup" element={<SetupPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/invite/:token" element={<InvitePage />} />
+          <Route path="/recover/:token" element={<RecoverPage />} />
           <Route element={<RequireSession />}>
             <Route path="/lists/:id/shop" element={<ShoppingModePage />} />
             <Route element={<ShellLayout />}>
