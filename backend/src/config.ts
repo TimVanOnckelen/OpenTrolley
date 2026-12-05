@@ -78,6 +78,12 @@ const envSchema = z.object({
   WS_AUTH_TIMEOUT_SECONDS: z.coerce.number().positive().default(10),
   /** Max inbound client messages per connection per 10 seconds. */
   WS_MESSAGE_LIMIT: z.coerce.number().int().min(1).default(30),
+  /** Largest accepted backup upload (bytes) on the restore endpoint. */
+  BACKUP_MAX_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1024 * 1024)
+    .default(128 * 1024 * 1024),
   JOBS_ENABLED: boolString.default(true),
   /** "false" turns the whole notification pipeline and push sending off. */
   NOTIFICATIONS_ENABLED: boolString.default(true),
@@ -110,6 +116,7 @@ export type Config = {
   settingEnv: Record<string, string>;
   /** Whether to start the in-process job scheduler (server bootstrap only). */
   jobsEnabled: boolean;
+  backupMaxBytes: number;
   nodeEnv: "development" | "test" | "production";
   host: string;
   port: number;
@@ -202,6 +209,7 @@ export function loadConfig(
   return {
     settingEnv: pickSettingEnv(cleaned),
     jobsEnabled: e.JOBS_ENABLED,
+    backupMaxBytes: e.BACKUP_MAX_BYTES,
     nodeEnv: e.NODE_ENV,
     host: e.HOST,
     port: e.PORT,

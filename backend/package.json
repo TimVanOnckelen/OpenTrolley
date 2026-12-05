@@ -14,6 +14,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "start": "node dist/server.js",
     "dev": "tsc -p tsconfig.build.json && node dist/server.js",
+    "backup": "node dist/cli.js backup",
+    "restore": "node dist/cli.js restore",
     "pretest": "prisma generate && npm run build -w @opentrolley/catalog -w @opentrolley/sync --silent",
     "test": "vitest run --dir src",
     "db:migrate:dev": "prisma migrate dev",
@@ -36,6 +38,7 @@
     "openid-client": "^6.9.1",
     "pino": "^10.4.0",
     "prisma": "^6.19.3",
+    "prom-client": "^15.1.3",
     "web-push": "^4.0.0",
     "zod": "^4.6.7"
   },

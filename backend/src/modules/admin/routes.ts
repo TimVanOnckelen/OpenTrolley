@@ -1,9 +1,8 @@
-import { readFileSync } from "node:fs";
-
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import { errors } from "../../errors.js";
+import { serverVersion } from "../../version.js";
 import { parseInput } from "../../http.js";
 import { requireAction } from "../auth/guards.js";
 import { can } from "../auth/policy.js";
@@ -21,17 +20,6 @@ import {
   listSettings,
   updateSettings,
 } from "../settings/service.js";
-
-const serverVersion: string = (() => {
-  try {
-    const pkg = JSON.parse(
-      readFileSync(new URL("../../../package.json", import.meta.url), "utf8"),
-    ) as { version?: string };
-    return pkg.version ?? "unknown";
-  } catch {
-    return "unknown";
-  }
-})();
 
 const updateBody = z.object({
   householdName: z.string().trim().min(1).max(100).optional(),
