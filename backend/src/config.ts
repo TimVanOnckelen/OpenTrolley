@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
 
+import { pickSettingEnv } from "./modules/settings/registry.js";
+
 const boolString = z
   .enum(["true", "false", "1", "0"])
   .transform((value) => value === "true" || value === "1");
@@ -75,6 +77,7 @@ const envSchema = z.object({
   WS_AUTH_TIMEOUT_SECONDS: z.coerce.number().positive().default(10),
   /** Max inbound client messages per connection per 10 seconds. */
   WS_MESSAGE_LIMIT: z.coerce.number().int().min(1).default(30),
+  JOBS_ENABLED: boolString.default(true),
   LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   LOGIN_RATE_LIMIT_WINDOW_SECONDS: z.coerce
     .number()
@@ -93,6 +96,10 @@ export type OidcConfig = {
 };
 
 export type Config = {
+  /** Registered runtime-setting overrides from the environment (lock settings). Never logged. */
+  settingEnv: Record<string, string>;
+  /** Whether to start the in-process job scheduler (server bootstrap only). */
+  jobsEnabled: boolean;
   nodeEnv: "development" | "test" | "production";
   host: string;
   port: number;
@@ -174,6 +181,8 @@ export function loadConfig(
   }
   const hour = 3_600_000;
   return {
+    settingEnv: pickSettingEnv(cleaned),
+    jobsEnabled: e.JOBS_ENABLED,
     nodeEnv: e.NODE_ENV,
     host: e.HOST,
     port: e.PORT,

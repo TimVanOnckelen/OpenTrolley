@@ -7,6 +7,7 @@ import type { Config } from "./config.js";
 import { AppError } from "./errors.js";
 import { EventBus } from "./events.js";
 import { buildLoggerOptions } from "./logging.js";
+import { adminRoutes } from "./modules/admin/routes.js";
 import { activityRoutes } from "./modules/activity/routes.js";
 import { authRoutes } from "./modules/auth/routes.js";
 import { categoryRoutes } from "./modules/categories/routes.js";
@@ -144,6 +145,7 @@ export async function buildApp({
   await app.register(oidcRoutes);
   await app.register(syncRoutes);
   await registerWebSocket(app);
+  await app.register(adminRoutes);
   await registerStatic(app, config);
 
   return app;

@@ -1,7 +1,4 @@
 -- AlterTable
-ALTER TABLE "household_seq" ADD COLUMN     "purgedThroughSeq" BIGINT NOT NULL DEFAULT 0;
-
--- AlterTable
 ALTER TABLE "shopping_items" ADD COLUMN     "fieldMeta" JSONB NOT NULL DEFAULT '{}';
 
 -- AlterTable

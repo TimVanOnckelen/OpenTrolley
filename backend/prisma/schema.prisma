@@ -389,3 +389,35 @@ model OidcLoginState {
 
   @@map("oidc_login_states")
 }
+
+// ---------------------------------------------------------------------------
+// Runtime settings and scheduled jobs (OT-013)
+// ---------------------------------------------------------------------------
+
+/// Runtime-editable deployment settings. Environment variables override (and
+/// lock) rows here; secret values are never returned by the API.
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  updatedBy String?  @db.Uuid
+
+  @@map("settings")
+}
+
+/// One execution of a scheduled/manual maintenance job.
+model JobRun {
+  id         String    @id @default(uuid()) @db.Uuid
+  name       String
+  /// "schedule" or "manual".
+  trigger    String
+  /// "running", "success" or "failed".
+  status     String
+  startedAt  DateTime  @default(now()) @db.Timestamptz(3)
+  finishedAt DateTime? @db.Timestamptz(3)
+  counts     Json      @default("{}")
+  error      String?
+
+  @@index([name, startedAt])
+  @@map("job_runs")
+}
