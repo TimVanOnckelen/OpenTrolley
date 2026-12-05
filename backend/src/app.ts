@@ -86,6 +86,15 @@ export async function buildApp({
         reply.header(name, value);
       return reply.code(error.statusCode).send(error.toBody());
     }
+    // Unique-constraint race (e.g. two clients creating the same client id).
+    if ((error as { code?: string }).code === "P2002") {
+      return reply.code(409).send({
+        error: {
+          code: "id_exists",
+          message: "An entity with this id already exists.",
+        },
+      });
+    }
     const status = error.statusCode ?? 500;
     if (status >= 500) {
       request.log.error({ err: error }, "unhandled error");

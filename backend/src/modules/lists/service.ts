@@ -15,6 +15,8 @@ import {
   seqString,
 } from "../common/core.js";
 
+export const MAX_LISTS = 500;
+
 export type ListStatus = "active" | "archived" | "deleted" | "all";
 
 export type ListCounts = { itemCount: number; checkedCount: number };
@@ -40,19 +42,20 @@ export async function listCounts(
   householdId: string,
   listIds: string[],
 ): Promise<Map<string, ListCounts>> {
-  const rows = await db.shoppingItem.groupBy({
-    by: ["listId", "checkedAt"],
-    where: { householdId, listId: { in: listIds }, deletedAt: null },
-    _count: { _all: true },
-  });
+  const where = { householdId, listId: { in: listIds }, deletedAt: null };
+  const [all, checked] = await Promise.all([
+    db.shoppingItem.groupBy({ by: ["listId"], where, _count: { _all: true } }),
+    db.shoppingItem.groupBy({
+      by: ["listId"],
+      where: { ...where, checkedAt: { not: null } },
+      _count: { _all: true },
+    }),
+  ]);
   const result = new Map<string, ListCounts>();
   for (const id of listIds) result.set(id, { itemCount: 0, checkedCount: 0 });
-  for (const row of rows) {
-    const counts = result.get(row.listId)!;
-    // groupBy on checkedAt splits rows per timestamp; count checked rows apart.
-    counts.itemCount += row._count._all;
-    if (row.checkedAt) counts.checkedCount += row._count._all;
-  }
+  for (const row of all) result.get(row.listId)!.itemCount = row._count._all;
+  for (const row of checked)
+    result.get(row.listId)!.checkedCount = row._count._all;
   return result;
 }
 
@@ -124,6 +127,12 @@ export async function createList(
       throw idExists();
     }
     const siblings = await findLists(tx, actor.householdId, "all");
+    if (siblings.filter((l) => !l.deletedAt).length >= MAX_LISTS) {
+      throw errors.conflict(
+        "limit_reached",
+        "Too many lists in this household.",
+      );
+    }
     const rank = resolveRank(
       siblings.filter((l) => !l.deletedAt),
       input.placement,
