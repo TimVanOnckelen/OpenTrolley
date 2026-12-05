@@ -2361,7 +2361,8 @@ components:
     SyncSnapshotResponse:
       type: object
       additionalProperties: false
-      required: [cursor, serverTime, lists, items, categories, listCategoryOrders]
+      required:
+        [cursor, serverTime, lists, items, categories, listCategoryOrders]
       properties:
         cursor:
           type: string

@@ -305,9 +305,11 @@ async function applyItem(
     throw new Rejection("entity_not_found", "Item not found.");
   });
   let payload = m.payload;
-  let patchFields: Record<string, unknown> = {};
   if (m.op === "update") {
-    patchFields = parseInput(itemSchemas.patch, payload);
+    const patchFields: Record<string, unknown> = parseInput(
+      itemSchemas.patch,
+      payload,
+    );
     delete patchFields.expectedVersion;
     if (typeof patchFields.quantity === "string")
       patchFields.quantity = new Prisma.Decimal(
@@ -619,6 +621,15 @@ export async function pushMutations(
 
 // --- pull / snapshot -----------------------------------------------------------
 
+/** Highest serverSeq of any purged tombstone (retention bumps this, monotonically). */
+export async function getPurgeHorizon(
+  db: PrismaClient | Tx,
+  householdId: string,
+): Promise<bigint> {
+  const row = await db.householdSeq.findUnique({ where: { householdId } });
+  return row?.purgedThroughSeq ?? 0n;
+}
+
 export function resyncRequired(reason: string): AppError {
   return new AppError(410, "resync_required", reason, {
     snapshot: "/api/v1/sync/snapshot",
@@ -638,7 +649,7 @@ export async function pullChanges(
     async (tx) => {
       const seq = await tx.householdSeq.findUnique({ where: { householdId } });
       const head = seq?.lastSeq ?? 0n;
-      const purged = seq?.purgedThroughSeq ?? 0n;
+      const purged = await getPurgeHorizon(tx, householdId);
       if (cursor > head)
         throw resyncRequired("The cursor is ahead of the server history.");
       if (cursor !== 0n && cursor < purged)

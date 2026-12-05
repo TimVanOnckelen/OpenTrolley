@@ -688,6 +688,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sync/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Push a batch of offline mutations (idempotent per mutationId)
+         * @description Mutations are processed in order; each commits on its own and is recorded under its
+         *     `mutationId`, so resending a batch after a timeout is harmless (results carry
+         *     `duplicate: true`). Authorization and validation are re-checked per mutation: a viewer's
+         *     mutation is returned as `rejected` with `insufficient_role`, never dropped. Rejections with
+         *     `retryable: true` (for example `entity_not_found` when a dependent mutation was sent before
+         *     its create) are not recorded and may be resent unchanged. See `docs/sync-protocol.md`.
+         */
+        post: operations["syncPush"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/pull": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Changes (including tombstones) after a cursor
+         * @description Returns the current state of every entity changed after `cursor`, ordered by `serverSeq`.
+         *     Follow `hasMore` until false. The returned cursor only ever advances past fully delivered
+         *     sequence numbers. A cursor older than purged tombstones (or ahead of the server) yields
+         *     `410 resync_required`; fetch `/api/v1/sync/snapshot`.
+         */
+        get: operations["syncPull"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Full live state of the household plus a cursor to continue from */
+        get: operations["syncSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/activity": {
         parameters: {
             query?: never;
@@ -1098,6 +1163,83 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        SyncMutation: {
+            /**
+             * Format: uuid
+             * @description Client-generated idempotency key.
+             */
+            mutationId: string;
+            deviceId: string;
+            /** @enum {string} */
+            entity: "item" | "list";
+            /** Format: uuid */
+            entityId: string;
+            /**
+             * @description item: create, update, move, check, uncheck, delete, restore.
+             *     list: create, rename, move, archive, unarchive, delete, restore.
+             */
+            op: string;
+            /** @description Operation fields (same names and rules as the REST bodies). */
+            payload?: {
+                [key: string]: unknown;
+            };
+            /** @description Entity version the client last saw; enables concurrent-edit detection. */
+            baseVersion?: number;
+            /** @description Hybrid logical clock time in milliseconds. */
+            clientTime: number;
+        };
+        SyncPushRequest: {
+            mutations: components["schemas"]["SyncMutation"][];
+        };
+        SyncChange: {
+            /** @enum {string} */
+            entity: "item" | "list" | "category" | "listCategoryOrder";
+            /** @description Entity id (`listId:categoryId` for listCategoryOrder). */
+            id: string;
+            serverSeq: string;
+            deleted: boolean;
+            /** @description Full entity state (the same shape as the REST resource). */
+            data: {
+                [key: string]: unknown;
+            };
+        };
+        SyncConflict: {
+            group: string;
+            /** @enum {string} */
+            resolution: "incoming_won" | "incoming_lost" | "max_quantity" | "tombstone_wins";
+        };
+        SyncMutationResult: {
+            /** Format: uuid */
+            mutationId: string;
+            /** @enum {string} */
+            status: "accepted" | "rejected" | "conflict_resolved";
+            duplicate?: boolean;
+            /** @enum {string} */
+            code?: "validation_error" | "insufficient_role" | "unsupported_entity" | "unsupported_op" | "entity_not_found" | "list_not_found" | "invalid_reference" | "id_exists" | "limit_reached" | "list_deleted" | "equivalent_item_unit_mismatch" | "mutation_id_reuse" | "internal_error";
+            message?: string;
+            retryable?: boolean;
+            conflicts?: components["schemas"]["SyncConflict"][];
+            change?: components["schemas"]["SyncChange"];
+        };
+        SyncPushResponse: {
+            results: components["schemas"]["SyncMutationResult"][];
+            cursor: string;
+            serverTime: number;
+        };
+        SyncPullResponse: {
+            changes: components["schemas"]["SyncChange"][];
+            cursor: string;
+            hasMore: boolean;
+            serverTime: number;
+        };
+        SyncSnapshotResponse: {
+            cursor: string;
+            serverTime: number;
+            lists: components["schemas"]["SyncChange"][];
+            items: components["schemas"]["SyncChange"][];
+            categories: components["schemas"]["SyncChange"][];
+            listCategoryOrders: components["schemas"]["SyncChange"][];
+        };
         HealthResponse: {
             /** @enum {string} */
             status: "ok";
@@ -2965,6 +3107,91 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    syncPush: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncPushRequest"];
+            };
+        };
+        responses: {
+            /** @description One result per mutation, in request order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncPushResponse"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    syncPull: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous response; omit for a full history pull. */
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncPullResponse"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            /** @description The cursor is stale (`resync_required`); fetch a snapshot. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    syncSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lists, items, categories and list category orders without tombstones. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncSnapshotResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["RateLimited"];
         };
     };
     listActivity: {
