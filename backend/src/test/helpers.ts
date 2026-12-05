@@ -38,7 +38,7 @@ export async function resetDatabase(): Promise<void> {
   });
   try {
     await prisma.$executeRawUnsafe(
-      'TRUNCATE TABLE "sessions", "memberships", "users", "households", "server_state" RESTART IDENTITY CASCADE',
+      'TRUNCATE TABLE "oidc_login_states", "sessions", "memberships", "users", "households", "server_state" RESTART IDENTITY CASCADE',
     );
   } finally {
     await prisma.$disconnect();
@@ -60,8 +60,13 @@ export function testConfig(overrides: Record<string, string> = {}): Config {
 
 export async function createTestApp(
   overrides: Record<string, string> = {},
+  logStream?: NodeJS.WritableStream,
 ): Promise<FastifyInstance> {
-  const app = await buildApp({ config: testConfig(overrides), logger: false });
+  const app = await buildApp({
+    config: testConfig(overrides),
+    logger: logStream ? true : false,
+    ...(logStream ? { logStream } : {}),
+  });
   await app.ready();
   return app;
 }
@@ -88,3 +93,13 @@ export const setupBody = (overrides: Record<string, unknown> = {}) => ({
   householdName: "The Household",
   ...overrides,
 });
+
+/** Config parsing without a database (for pure config tests). */
+export function loadConfigForTest(env: Record<string, string> = {}): Config {
+  return loadConfig({
+    NODE_ENV: "test",
+    DATABASE_URL: "postgresql://unused:unused@localhost:5432/unused",
+    SESSION_SECRET,
+    ...env,
+  });
+}

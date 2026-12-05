@@ -1,3 +1,4 @@
+import type { FastifyRequest } from "fastify";
 import { stdSerializers, type LoggerOptions } from "pino";
 
 /** Paths whose values must never reach the logs. */
@@ -11,6 +12,10 @@ export const redactPaths = [
   "*.newPassword",
   "*.passwordHash",
   "*.token",
+  "*.inviteToken",
+  "*.code",
+  "*.clientSecret",
+  "*.codeVerifier",
   "*.accessToken",
   "*.refreshToken",
   "*.csrfToken",
@@ -20,13 +25,27 @@ export const redactPaths = [
   "refreshToken",
   "accessToken",
   "token",
+  "inviteToken",
+  "clientSecret",
 ];
+
+/** Request URLs may carry OIDC `code`/`state` query values: log only the path. */
+function safeUrl(url: string | undefined): string | undefined {
+  return url?.split("?")[0];
+}
 
 export function buildLoggerOptions(level: string): LoggerOptions {
   return {
     level,
     redact: { paths: redactPaths, censor: "[REDACTED]" },
     serializers: {
+      req: (request: FastifyRequest) => ({
+        method: request.method,
+        url: safeUrl(request.url),
+        host: request.host,
+        remoteAddress: request.ip,
+        remotePort: request.socket?.remotePort,
+      }),
       // Prisma error messages embed the failing call including its argument
       // values (emails, password hashes); keep only the first line.
       err: (error: Error) => {

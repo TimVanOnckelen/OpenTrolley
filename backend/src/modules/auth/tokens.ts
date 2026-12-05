@@ -6,7 +6,7 @@ import {
 } from "node:crypto";
 
 /** 256-bit random opaque token. The prefix helps secret scanners recognise leaks. */
-export function generateToken(prefix: "ots" | "otr"): string {
+export function generateToken(prefix: "ots" | "otr" | "oti" | "otx"): string {
   return `${prefix}_${randomBytes(32).toString("base64url")}`;
 }
 

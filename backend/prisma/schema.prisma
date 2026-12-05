@@ -33,28 +33,35 @@ model ServerState {
 }
 
 model Household {
-  id          String       @id @default(uuid()) @db.Uuid
-  name        String
-  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
-  memberships Membership[]
+  id             String          @id @default(uuid()) @db.Uuid
+  name           String
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(3)
+  memberships    Membership[]
+  invitations    Invitation[]
+  recoveryGrants RecoveryGrant[]
 
   @@map("households")
 }
 
 model User {
-  id           String       @id @default(uuid()) @db.Uuid
+  id                   String             @id @default(uuid()) @db.Uuid
   /// Lower-cased, trimmed email; the unique sign-in identifier.
-  email        String       @unique
-  displayName  String
+  email                String             @unique
+  displayName          String
   /// Argon2id PHC string. Null for accounts that only use an external identity.
-  passwordHash String?
+  passwordHash         String?
   /// Set when an administrator disables the account (history is preserved).
-  disabledAt   DateTime?    @db.Timestamptz(3)
-  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
-  updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
-  memberships  Membership[]
-  sessions     Session[]
+  disabledAt           DateTime?          @db.Timestamptz(3)
+  createdAt            DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime           @updatedAt @db.Timestamptz(3)
+  memberships          Membership[]
+  sessions             Session[]
+  externalIdentities   ExternalIdentity[]
+  createdInvitations   Invitation[]       @relation("InvitationCreator")
+  recoveryGrants       RecoveryGrant[]    @relation("RecoveryTarget")
+  issuedRecoveryGrants RecoveryGrant[]    @relation("RecoveryIssuer")
+  oidcLoginStates      OidcLoginState[]
 
   @@map("users")
 }
@@ -99,4 +106,83 @@ model Session {
 
   @@index([userId])
   @@map("sessions")
+}
+
+// ---------------------------------------------------------------------------
+// Invitations, external identities and recovery (OT-005 / OT-006)
+// ---------------------------------------------------------------------------
+
+/// A shareable invitation link. Only the SHA-256 hash of the token is stored.
+model Invitation {
+  id          String    @id @default(uuid()) @db.Uuid
+  householdId String    @db.Uuid
+  createdById String?   @db.Uuid
+  tokenHash   String    @unique
+  /// Role granted on redemption. Never `owner` (enforced in the service).
+  role        Role
+  label       String?
+  maxUses     Int
+  useCount    Int       @default(0)
+  expiresAt   DateTime  @db.Timestamptz(3)
+  revokedAt   DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  createdBy   User?     @relation("InvitationCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([householdId])
+  @@map("invitations")
+}
+
+/// An OIDC identity (issuer + subject) linked to exactly one local user.
+model ExternalIdentity {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  issuer    String
+  subject   String
+  /// Email claim seen at link time; informational only, never used for matching.
+  email     String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([issuer, subject])
+  @@index([userId])
+  @@map("external_identities")
+}
+
+/// Single-use, expiring administrator-issued password recovery grant.
+model RecoveryGrant {
+  id          String    @id @default(uuid()) @db.Uuid
+  householdId String    @db.Uuid
+  userId      String    @db.Uuid
+  createdById String?   @db.Uuid
+  tokenHash   String    @unique
+  expiresAt   DateTime  @db.Timestamptz(3)
+  usedAt      DateTime? @db.Timestamptz(3)
+  revokedAt   DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  user        User      @relation("RecoveryTarget", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy   User?     @relation("RecoveryIssuer", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([householdId])
+  @@index([userId])
+  @@map("recovery_grants")
+}
+
+/// Short-lived server-side state of an in-flight OIDC authorization request.
+/// Only the hash of `state` is stored; the row is deleted when consumed.
+model OidcLoginState {
+  id              String   @id @default(uuid()) @db.Uuid
+  stateHash       String   @unique
+  nonce           String
+  codeVerifier    String
+  /// "login" (sign in / invite-gated provisioning) or "link" (authenticated linking).
+  purpose         String
+  inviteTokenHash String?
+  userId          String?  @db.Uuid
+  expiresAt       DateTime @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  user            User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("oidc_login_states")
 }

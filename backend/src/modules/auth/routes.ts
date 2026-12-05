@@ -4,8 +4,8 @@ import { z } from "zod";
 
 import { errors } from "../../errors.js";
 import { parseInput } from "../../http.js";
-import { requireAuth, requireRole } from "./guards.js";
-import { hasRole } from "./roles.js";
+import { requireAction, requireAuth } from "./guards.js";
+import { canManageMember } from "./policy.js";
 import {
   type ClientMeta,
   type IssuedSession,
@@ -44,7 +44,7 @@ const refreshBody = z.object({
 const idParams = z.object({ id: z.string().uuid() });
 const userIdParams = z.object({ userId: z.string().uuid() });
 
-function userDto(user: User, membership: Membership | null) {
+export function userDto(user: User, membership: Membership | null) {
   return {
     id: user.id,
     email: user.email,
@@ -62,7 +62,7 @@ function sessionDto(session: Session) {
   };
 }
 
-function authResponse(
+export function authResponse(
   app: FastifyInstance,
   reply: FastifyReply,
   user: User,
@@ -97,7 +97,10 @@ function authResponse(
   };
 }
 
-function clientMeta(request: FastifyRequest, deviceName?: string): ClientMeta {
+export function clientMeta(
+  request: FastifyRequest,
+  deviceName?: string,
+): ClientMeta {
   return {
     userAgent: request.headers["user-agent"],
     ipAddress: request.ip,
@@ -105,14 +108,26 @@ function clientMeta(request: FastifyRequest, deviceName?: string): ClientMeta {
   };
 }
 
-export async function authRoutes(app: FastifyInstance): Promise<void> {
-  const limit = (keySuffix: string) => ({
+/** Per-IP rate limit route config shared by every credential/token endpoint. */
+export function rateLimitFor(app: FastifyInstance, keySuffix: string) {
+  return {
     rateLimit: {
       max: app.config.loginRateLimit.max,
       timeWindow: app.config.loginRateLimit.windowMs,
       keyGenerator: (request: FastifyRequest) => `${keySuffix}:${request.ip}`,
     },
-  });
+  };
+}
+
+export async function authRoutes(app: FastifyInstance): Promise<void> {
+  const limit = (keySuffix: string) => rateLimitFor(app, keySuffix);
+
+  app.get("/api/v1/auth/providers", async () => ({
+    localLoginEnabled: app.config.localLoginEnabled,
+    oidc: app.config.oidc
+      ? { enabled: true, buttonLabel: app.config.oidc.buttonLabel }
+      : { enabled: false, buttonLabel: null },
+  }));
 
   app.get("/api/v1/setup/status", async () => ({
     setupRequired: !(await isSetupComplete(app.prisma)),
@@ -144,6 +159,12 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     { config: limit("login") },
     async (request, reply) => {
       const body = parseInput(loginBody, request.body);
+      if (!app.config.localLoginEnabled) {
+        throw errors.forbidden(
+          "Password sign-in is disabled on this server.",
+          "local_login_disabled",
+        );
+      }
       const { user, issued, membership } = await loginWithPassword(
         app,
         body,
@@ -260,7 +281,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   // (disabled or compromised accounts). Admins cannot act on admins/owners.
   app.delete(
     "/api/v1/users/:userId/sessions",
-    { preHandler: requireRole("admin") },
+    { preHandler: requireAction("member.manage") },
     async (request) => {
       const { userId } = parseInput(userIdParams, request.params);
       const auth = request.auth!;
@@ -270,11 +291,10 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       if (!target) throw errors.notFound("User not found.", "user_not_found");
       if (
         userId !== auth.user.id &&
-        !hasRole(auth.membership!.role, "owner") &&
-        hasRole(target.role, "admin")
+        !canManageMember(auth.membership!.role, target.role)
       ) {
         throw errors.forbidden(
-          "Only owners can revoke sessions of admins.",
+          "You cannot manage sessions of this member.",
           "insufficient_role",
         );
       }

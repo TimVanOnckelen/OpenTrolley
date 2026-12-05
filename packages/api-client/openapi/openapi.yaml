@@ -255,6 +255,572 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/auth/providers:
+    get:
+      operationId: getAuthProviders
+      summary: Which sign-in methods the server offers
+      tags: [auth]
+      responses:
+        "200":
+          description: Provider configuration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthProviders"
+  /api/v1/auth/password:
+    post:
+      operationId: changePassword
+      summary: Change the caller's password (revokes their other sessions)
+      tags: [auth]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "204":
+          description: Password changed.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/invitations:
+    post:
+      operationId: createInvitation
+      summary: Create an invitation link (owner/admin)
+      description: The token is returned once; only its hash is stored. `qrPayload` is an app deep link containing only the server URL and the invitation token.
+      tags: [invitations]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateInvitationRequest"
+      responses:
+        "201":
+          description: Invitation created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedInvitation"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    get:
+      operationId: listInvitations
+      summary: List invitations (owner/admin)
+      tags: [invitations]
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Invitations, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/invitations/{id}:
+    delete:
+      operationId: revokeInvitation
+      summary: Revoke an invitation (owner/admin)
+      tags: [invitations]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Revoked (idempotent).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/invitations/preview:
+    post:
+      operationId: previewInvitation
+      summary: Check an invitation token before redeeming it
+      description: Public. The token is sent in the body so it never appears in URLs or logs. Expired, revoked, exhausted and unknown tokens are indistinguishable (`invitation_invalid`).
+      tags: [invitations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenRequest"
+      responses:
+        "200":
+          description: The invitation is usable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationPreview"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/invitations/redeem:
+    post:
+      operationId: redeemInvitation
+      summary: Redeem an invitation by creating a local account
+      description: Public. Consumes one use atomically. Fails with `local_login_disabled` when password accounts are disabled.
+      tags: [invitations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RedeemInvitationRequest"
+      responses:
+        "201":
+          description: Account created and signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/members:
+    get:
+      operationId: listMembers
+      summary: List household members (owner/admin)
+      tags: [members]
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Members.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/members/{userId}:
+    patch:
+      operationId: changeMemberRole
+      summary: Change a member's role (owner/admin)
+      description: Owners cannot be changed here (`owner_protected`); admins manage only editors and viewers.
+      tags: [members]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeRoleRequest"
+      responses:
+        "204":
+          description: Role changed.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      operationId: removeMember
+      summary: Remove a member (owner/admin)
+      description: Revokes sessions and ends membership. The user row is kept so authorship history survives.
+      tags: [members]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Member removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/members/{userId}/disable:
+    post:
+      operationId: disableMember
+      summary: Disable a member and revoke their sessions (owner/admin)
+      tags: [members]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Member disabled.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/members/{userId}/enable:
+    post:
+      operationId: enableMember
+      summary: Re-enable a disabled member (owner/admin)
+      tags: [members]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Member enabled.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/members/transfer-ownership:
+    post:
+      operationId: transferOwnership
+      summary: Transfer ownership to another active member (owner)
+      tags: [members]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransferOwnershipRequest"
+      responses:
+        "204":
+          description: Ownership transferred; the caller is demoted to `demoteTo`.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/members/me/leave:
+    post:
+      operationId: leaveHousehold
+      summary: Leave the household (not allowed for the final owner)
+      tags: [members]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Left the household.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/members/{userId}/recovery-links:
+    post:
+      operationId: createRecoveryLink
+      summary: Generate a single-use recovery link for a member (owner/admin)
+      description: Supersedes earlier unused links for the member. The token is returned once.
+      tags: [recovery]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRecoveryLinkRequest"
+      responses:
+        "201":
+          description: Recovery link created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedRecoveryLink"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/recovery-links:
+    get:
+      operationId: listRecoveryLinks
+      summary: List recovery links (owner/admin)
+      tags: [recovery]
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Recovery links, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryLinkList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/recovery-links/{id}:
+    delete:
+      operationId: revokeRecoveryLink
+      summary: Revoke a recovery link (owner/admin)
+      tags: [recovery]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Revoked (idempotent).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/recovery/redeem:
+    post:
+      operationId: redeemRecoveryLink
+      summary: Set a new password with a recovery link
+      description: Public, single use. Revokes every session of the member. Does not sign the member in.
+      tags: [recovery]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RedeemRecoveryRequest"
+      responses:
+        "204":
+          description: Password reset.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/oidc/start:
+    post:
+      operationId: startOidcLogin
+      summary: Begin an OIDC sign-in (optionally with an invitation)
+      description: Returns the provider URL to navigate to and sets a short-lived state cookie. New identities can only be provisioned when a valid `inviteToken` is supplied.
+      tags: [oidc]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OidcStartRequest"
+      responses:
+        "200":
+          description: Authorization URL.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OidcAuthorization"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: The provider is unreachable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/auth/oidc/link/start:
+    post:
+      operationId: startOidcLink
+      summary: Begin linking an OIDC identity to the signed-in account
+      tags: [oidc]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Authorization URL.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OidcAuthorization"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/oidc/callback:
+    get:
+      operationId: oidcCallback
+      summary: OIDC redirect URI (browser navigation)
+      description: Validates state (cookie and server-side), PKCE and nonce, then redirects into the web app (`/lists`, `/settings?oidc=linked`, or `/login?error=<code>`). Not called by API clients.
+      tags: [oidc]
+      parameters:
+        - name: code
+          in: query
+          schema:
+            type: string
+        - name: state
+          in: query
+          schema:
+            type: string
+        - name: error
+          in: query
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirect into the web app.
+  /api/v1/auth/oidc/identities:
+    get:
+      operationId: listOidcIdentities
+      summary: List the caller's linked OIDC identities
+      tags: [oidc]
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Linked identities.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OidcIdentityList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/auth/oidc/identities/{id}:
+    delete:
+      operationId: unlinkOidcIdentity
+      summary: Unlink an OIDC identity
+      tags: [oidc]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Unlinked.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 components:
   securitySchemes:
     cookieAuth:
@@ -574,3 +1140,371 @@ components:
         revoked:
           type: integer
           minimum: 0
+    AuthProviders:
+      type: object
+      required:
+        - localLoginEnabled
+        - oidc
+      properties:
+        localLoginEnabled:
+          type: boolean
+        oidc:
+          type: object
+          required: [enabled, buttonLabel]
+          properties:
+            enabled:
+              type: boolean
+            buttonLabel:
+              type: [string, "null"]
+    ChangePasswordRequest:
+      type: object
+      required:
+        - newPassword
+      properties:
+        currentPassword:
+          type: string
+          description: Required when the account already has a password.
+        newPassword:
+          type: string
+    TokenRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+    CreateInvitationRequest:
+      type: object
+      required:
+        - role
+      properties:
+        role:
+          type: string
+          enum: [admin, editor, viewer]
+        maxUses:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 1
+        expiresInHours:
+          type: integer
+          minimum: 1
+          maximum: 2160
+          default: 168
+        label:
+          type: string
+          maxLength: 100
+    Invitation:
+      type: object
+      required:
+        - id
+        - role
+        - label
+        - maxUses
+        - useCount
+        - expiresAt
+        - revokedAt
+        - createdAt
+        - createdById
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/Role"
+        label:
+          type:
+            - string
+            - "null"
+        maxUses:
+          type: integer
+        useCount:
+          type: integer
+        expiresAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        createdById:
+          type:
+            - string
+            - "null"
+          format: uuid
+        status:
+          type: string
+          enum: [active, expired, revoked, exhausted]
+    CreatedInvitation:
+      type: object
+      required:
+        - invitation
+        - token
+        - url
+        - qrPayload
+      properties:
+        invitation:
+          $ref: "#/components/schemas/Invitation"
+        token:
+          type: string
+          description: Shown once; only a hash is stored.
+        url:
+          type: string
+          description: Shareable web link.
+        qrPayload:
+          type: string
+          description: String to encode in a QR code (app deep link).
+    InvitationList:
+      type: object
+      required:
+        - invitations
+      properties:
+        invitations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Invitation"
+    InvitationPreview:
+      type: object
+      required:
+        - role
+        - householdName
+        - localLoginEnabled
+        - oidcEnabled
+        - oidcButtonLabel
+      properties:
+        role:
+          $ref: "#/components/schemas/Role"
+        householdName:
+          type: string
+        localLoginEnabled:
+          type: boolean
+        oidcEnabled:
+          type: boolean
+        oidcButtonLabel:
+          type:
+            - string
+            - "null"
+    RedeemInvitationRequest:
+      type: object
+      required:
+        - token
+        - email
+        - password
+        - displayName
+      properties:
+        token:
+          type: string
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        client:
+          $ref: "#/components/schemas/ClientKind"
+        deviceName:
+          type: string
+          maxLength: 100
+    Member:
+      type: object
+      required:
+        - userId
+        - email
+        - displayName
+        - role
+        - status
+        - disabledAt
+        - joinedAt
+        - hasPassword
+        - oidcLinked
+      properties:
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+        displayName:
+          type: string
+        role:
+          $ref: "#/components/schemas/Role"
+        status:
+          type: string
+          enum: [active, disabled]
+        disabledAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        joinedAt:
+          type: string
+          format: date-time
+        hasPassword:
+          type: boolean
+        oidcLinked:
+          type: boolean
+    MemberList:
+      type: object
+      required:
+        - members
+      properties:
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/Member"
+    ChangeRoleRequest:
+      type: object
+      required:
+        - role
+      properties:
+        role:
+          type: string
+          enum: [admin, editor, viewer]
+    TransferOwnershipRequest:
+      type: object
+      required:
+        - userId
+      properties:
+        userId:
+          type: string
+          format: uuid
+        demoteTo:
+          type: string
+          enum: [admin, editor, viewer]
+          default: admin
+    CreateRecoveryLinkRequest:
+      type: object
+      properties:
+        expiresInHours:
+          type: integer
+          minimum: 1
+          maximum: 168
+          default: 24
+    RecoveryLink:
+      type: object
+      required:
+        - id
+        - userId
+        - displayName
+        - expiresAt
+        - createdAt
+        - usedAt
+        - revokedAt
+        - createdById
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        usedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        revokedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        createdById:
+          type:
+            - string
+            - "null"
+          format: uuid
+        status:
+          type: string
+          enum: [active, used, revoked, expired]
+    CreatedRecoveryLink:
+      type: object
+      required:
+        - recoveryLink
+        - token
+        - url
+      properties:
+        recoveryLink:
+          $ref: "#/components/schemas/RecoveryLink"
+        token:
+          type: string
+          description: Shown once; only a hash is stored.
+        url:
+          type: string
+    RecoveryLinkList:
+      type: object
+      required:
+        - recoveryLinks
+      properties:
+        recoveryLinks:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecoveryLink"
+    RedeemRecoveryRequest:
+      type: object
+      required:
+        - token
+        - password
+      properties:
+        token:
+          type: string
+        password:
+          type: string
+    OidcStartRequest:
+      type: object
+      properties:
+        inviteToken:
+          type: string
+          description: Required to provision a new account from an OIDC identity.
+    OidcAuthorization:
+      type: object
+      required:
+        - authorizationUrl
+      properties:
+        authorizationUrl:
+          type: string
+          format: uri
+    OidcIdentity:
+      type: object
+      required:
+        - id
+        - issuer
+        - email
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        issuer:
+          type: string
+        email:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+    OidcIdentityList:
+      type: object
+      required:
+        - identities
+      properties:
+        identities:
+          type: array
+          items:
+            $ref: "#/components/schemas/OidcIdentity"

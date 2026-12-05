@@ -7,6 +7,10 @@ import type { Config } from "./config.js";
 import { AppError } from "./errors.js";
 import { buildLoggerOptions } from "./logging.js";
 import { authRoutes } from "./modules/auth/routes.js";
+import { invitationRoutes } from "./modules/invitations/routes.js";
+import { memberRoutes } from "./modules/members/routes.js";
+import { oidcRoutes } from "./modules/oidc/routes.js";
+import { recoveryRoutes } from "./modules/recovery/routes.js";
 import { healthRoutes } from "./modules/health/routes.js";
 import { prismaPlugin } from "./plugins/prisma.js";
 import { registerStatic } from "./plugins/static.js";
@@ -16,15 +20,23 @@ export type BuildAppOptions = {
   config: Config;
   /** Defaults to the config's log level; tests pass `false`. */
   logger?: boolean;
+  /** Tests capture structured logs here to assert secrets are redacted. */
+  logStream?: NodeJS.WritableStream;
 };
 
 export async function buildApp({
   config,
   logger,
+  logStream,
 }: BuildAppOptions): Promise<FastifyInstance> {
   const hops = config.trustProxy;
   const app: FastifyInstance = Fastify({
-    logger: logger === false ? false : buildLoggerOptions(config.logLevel),
+    logger:
+      logger === false
+        ? false
+        : logStream
+          ? { ...buildLoggerOptions(config.logLevel), stream: logStream }
+          : buildLoggerOptions(config.logLevel),
     // A number means "trust this many proxy hops"; lists are IPs/CIDRs.
     trustProxy:
       typeof hops === "number"
@@ -100,6 +112,10 @@ export async function buildApp({
 
   await app.register(healthRoutes);
   await app.register(authRoutes);
+  await app.register(invitationRoutes);
+  await app.register(memberRoutes);
+  await app.register(recoveryRoutes);
+  await app.register(oidcRoutes);
   await registerStatic(app, config);
 
   return app;

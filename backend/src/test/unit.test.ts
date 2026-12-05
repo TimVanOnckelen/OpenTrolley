@@ -1,11 +1,18 @@
 import { Writable } from "node:stream";
 
+import type { Role } from "@prisma/client";
 import pino from "pino";
 import { describe, expect, it } from "vitest";
 
 import { loadConfig, parseTrustProxy } from "../config.js";
 import { buildLoggerOptions } from "../logging.js";
 import { validatePassword } from "../modules/auth/password.js";
+import {
+  type Action,
+  can,
+  canManageMember,
+  grantableRoles,
+} from "../modules/auth/policy.js";
 import { hasRole } from "../modules/auth/roles.js";
 import { csrfTokenFor, hashToken } from "../modules/auth/tokens.js";
 
@@ -89,5 +96,59 @@ describe("log redaction", () => {
     });
     expect(output).not.toMatch(/SECRET/);
     expect(output).toContain("[REDACTED]");
+  });
+});
+
+describe("authorization policy (SPEC 5.3 capability table)", () => {
+  const table: [Action, Record<Role, boolean>][] = [
+    ["list.read", { owner: true, admin: true, editor: true, viewer: true }],
+    ["activity.read", { owner: true, admin: true, editor: true, viewer: true }],
+    [
+      "session.manage-own",
+      { owner: true, admin: true, editor: true, viewer: true },
+    ],
+    ["list.write", { owner: true, admin: true, editor: true, viewer: false }],
+    ["item.write", { owner: true, admin: true, editor: true, viewer: false }],
+    [
+      "category.manage",
+      { owner: true, admin: true, editor: false, viewer: false },
+    ],
+    [
+      "invitation.manage",
+      { owner: true, admin: true, editor: false, viewer: false },
+    ],
+    [
+      "member.manage",
+      { owner: true, admin: true, editor: false, viewer: false },
+    ],
+    [
+      "oidc.configure",
+      { owner: true, admin: true, editor: false, viewer: false },
+    ],
+    [
+      "backup.export",
+      { owner: true, admin: false, editor: false, viewer: false },
+    ],
+    [
+      "ownership.transfer",
+      { owner: true, admin: false, editor: false, viewer: false },
+    ],
+  ];
+  it.each(table)("%s", (action, expected) => {
+    for (const role of ["owner", "admin", "editor", "viewer"] as const) {
+      expect(can(role, action), `${role} ${action}`).toBe(expected[role]);
+    }
+    expect(can(null, action)).toBe(false);
+  });
+
+  it("limits who may grant and manage which roles", () => {
+    expect(grantableRoles("owner")).toEqual(["admin", "editor", "viewer"]);
+    expect(grantableRoles("admin")).toEqual(["editor", "viewer"]);
+    expect(grantableRoles("editor")).toEqual([]);
+    expect(canManageMember("owner", "admin")).toBe(true);
+    expect(canManageMember("owner", "owner")).toBe(false);
+    expect(canManageMember("admin", "admin")).toBe(false);
+    expect(canManageMember("admin", "editor")).toBe(true);
+    expect(canManageMember("editor", "viewer")).toBe(false);
   });
 });
