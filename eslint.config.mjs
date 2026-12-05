@@ -5,6 +5,7 @@ import tseslint from "typescript-eslint";
 export default tseslint.config(
   {
     ignores: [
+      "web/public/**",
       "**/dist/**",
       "**/coverage/**",
       "**/node_modules/**",

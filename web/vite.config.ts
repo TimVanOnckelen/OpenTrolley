@@ -1,8 +1,21 @@
+import { fileURLToPath } from "node:url";
+
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vitest/config";
 
+// Workspace packages are consumed from source so no pre-build step is needed.
+const pkg = (path: string) =>
+  fileURLToPath(new URL(`../packages/${path}`, import.meta.url));
+
 export default defineConfig({
+  resolve: {
+    alias: {
+      "@opentrolley/api-client": pkg("api-client/src/index.ts"),
+      "@opentrolley/catalog": pkg("catalog/src/index.ts"),
+      "@opentrolley/sync": pkg("sync/src/index.ts"),
+    },
+  },
   plugins: [
     react(),
     VitePWA({

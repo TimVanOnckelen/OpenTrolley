@@ -279,6 +279,18 @@ h3 {
 .ot-toast__message {
   flex: 1;
 }
+.ot-toast__action {
+  min-height: var(--ot-touch-target);
+  padding: 0 var(--ot-space-3);
+  border: 0;
+  border-radius: var(--ot-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--ot-font-weight-bold);
+  text-decoration: underline;
+  cursor: pointer;
+}
 
 /* Spinner / skeleton / states */
 .ot-spinner {

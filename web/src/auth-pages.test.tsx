@@ -2,26 +2,48 @@ import { ThemeProvider } from "@opentrolley/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App.js";
+import { resetApiClient } from "./api/client.js";
+import { createQueryClient } from "./api/queryClient.js";
 import { I18nProvider, type Locale } from "./i18n/index.js";
 
 type Handler = (body: unknown) => { status: number; body?: unknown };
 
 function mockApi(routes: Record<string, Handler>) {
   const calls: { path: string; body: unknown }[] = [];
+  let signedIn = false;
+  resetApiClient();
   vi.stubGlobal(
     "fetch",
     vi.fn(async (request: Request) => {
       const path = new URL(request.url).pathname;
       const text = await request.clone().text();
       const body = text ? JSON.parse(text) : undefined;
+      if (path === "/api/v1/auth/session") {
+        return signedIn
+          ? new Response(JSON.stringify(authBody), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            })
+          : new Response(
+              JSON.stringify({ error: { code: "unauthorized", message: "x" } }),
+              { status: 401, headers: { "content-type": "application/json" } },
+            );
+      }
       calls.push({ path, body });
       const handler = routes[path];
       if (!handler) return new Response(null, { status: 404 });
       const result = handler(body);
+      if (
+        result.status < 300 &&
+        "csrfToken" in ((result.body as object | undefined) ?? {})
+      ) {
+        signedIn = true;
+      }
       return new Response(
         result.body === undefined ? null : JSON.stringify(result.body),
         {
@@ -35,12 +57,16 @@ function mockApi(routes: Record<string, Handler>) {
 }
 
 function renderAt(path: string, locale: Locale = "en") {
+  const client = createQueryClient();
+  client.setDefaultOptions({ queries: { retry: false, gcTime: 0 } });
   return render(
     <ThemeProvider>
       <I18nProvider initialLocale={locale}>
-        <MemoryRouter initialEntries={[path]}>
-          <App />
-        </MemoryRouter>
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={[path]}>
+            <App />
+          </MemoryRouter>
+        </QueryClientProvider>
       </I18nProvider>
     </ThemeProvider>,
   );
@@ -113,7 +139,9 @@ describe("invite redemption page", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Shopping lists" }),
     ).toBeInTheDocument();
-    expect(calls.at(-1)?.body).toMatchObject({
+    expect(
+      calls.filter((c) => c.body !== undefined).at(-1)?.body,
+    ).toMatchObject({
       token: "oti_secret-token",
       displayName: "Sam",
       email: "sam@example.com",
@@ -257,7 +285,7 @@ describe("login and setup pages wired to the API", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Shopping lists" }),
     ).toBeInTheDocument();
-    expect(calls.at(-1)).toEqual({
+    expect(calls.filter((c) => c.body !== undefined).at(-1)).toEqual({
       path: "/api/v1/auth/login",
       body: { email: "a@example.com", password: "secret secret 1" },
     });

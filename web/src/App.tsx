@@ -8,14 +8,14 @@ import {
   useLocation,
 } from "react-router";
 
+import { ActivityPage } from "./activity/ActivityPage.js";
+import { AuthProvider, RequireSession } from "./auth/AuthProvider.js";
 import { useI18n } from "./i18n/index.js";
 import { InvitePage, LoginPage, RecoverPage, SetupPage } from "./auth-pages.js";
-import {
-  ListDetailPage,
-  ListsPage,
-  NotFoundPage,
-  SettingsPage,
-} from "./pages.js";
+import { ListDetailPage } from "./list/ListDetailPage.js";
+import { ListsPage } from "./lists/ListsPage.js";
+import { NotFoundPage, SettingsPage } from "./pages.js";
+import { ShoppingModePage } from "./shop/ShoppingModePage.js";
 
 function ShellLayout() {
   const { t } = useI18n();
@@ -27,6 +27,13 @@ function ShellLayout() {
       href: "/lists",
       icon: <Icon name="list" />,
       current: pathname.startsWith("/lists"),
+    },
+    {
+      id: "activity",
+      label: t("nav.activity"),
+      href: "/activity",
+      icon: <Icon name="pulse" />,
+      current: pathname.startsWith("/activity"),
     },
     {
       id: "settings",
@@ -64,19 +71,26 @@ export function App() {
       dismissLabel={t("common.dismiss")}
       regionLabel={t("common.notifications")}
     >
-      <Routes>
-        <Route path="/" element={<Navigate to="/lists" replace />} />
-        <Route path="/setup" element={<SetupPage />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/invite/:token" element={<InvitePage />} />
-        <Route path="/recover/:token" element={<RecoverPage />} />
-        <Route element={<ShellLayout />}>
-          <Route path="/lists" element={<ListsPage />} />
-          <Route path="/lists/:id" element={<ListDetailPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Route>
-      </Routes>
+      <AuthProvider>
+        <Routes>
+          <Route path="/" element={<Navigate to="/lists" replace />} />
+          <Route path="/setup" element={<SetupPage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/invite/:token" element={<InvitePage />} />
+          <Route path="/recover/:token" element={<RecoverPage />} />
+          <Route element={<RequireSession />}>
+            <Route path="/lists/:id/shop" element={<ShoppingModePage />} />
+            <Route element={<ShellLayout />}>
+              <Route path="/lists" element={<ListsPage />} />
+              <Route path="/lists/:id" element={<ListDetailPage />} />
+              <Route path="/lists/:id/activity" element={<ActivityPage />} />
+              <Route path="/activity" element={<ActivityPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="*" element={<NotFoundPage />} />
+            </Route>
+          </Route>
+        </Routes>
+      </AuthProvider>
     </ToastProvider>
   );
 }

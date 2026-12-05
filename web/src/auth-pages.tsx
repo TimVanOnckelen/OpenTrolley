@@ -8,7 +8,8 @@ import {
 } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
-import { api, errorCode, setCsrfToken } from "./api.js";
+import { useSession } from "./auth/AuthProvider.js";
+import { api, errorCode, setCsrfToken } from "./api/client.js";
 import { useI18n, type MessageKey } from "./i18n/index.js";
 
 export function AuthCard({
@@ -84,7 +85,7 @@ function useProviders() {
   });
   useEffect(() => {
     let live = true;
-    api
+    api()
       .GET("/api/v1/auth/providers")
       .then(({ data }) => {
         if (live && data) setProviders(data);
@@ -100,7 +101,7 @@ function useProviders() {
 async function startOidc(
   inviteToken?: string,
 ): Promise<{ ok: true } | { ok: false; code: string }> {
-  const { data, error } = await api.POST("/api/v1/auth/oidc/start", {
+  const { data, error } = await api().POST("/api/v1/auth/oidc/start", {
     body: inviteToken ? { inviteToken } : {},
   });
   if (!data) return { ok: false, code: errorCode(error) };
@@ -112,6 +113,7 @@ export function SetupPage() {
   const { t } = useI18n();
   const errorText = useErrorText();
   const navigate = useNavigate();
+  const { refresh } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -121,7 +123,7 @@ export function SetupPage() {
     setBusy(true);
     setError(null);
     try {
-      const { data, error: failure } = await api.POST("/api/v1/setup", {
+      const { data, error: failure } = await api().POST("/api/v1/setup", {
         body: {
           displayName: String(form.get("name")),
           householdName: String(form.get("household")),
@@ -134,6 +136,7 @@ export function SetupPage() {
         return;
       }
       setCsrfToken(data.csrfToken);
+      await refresh();
       navigate("/lists");
     } catch {
       setError(errorText("network_error"));
@@ -180,6 +183,7 @@ export function LoginPage() {
   const { t } = useI18n();
   const errorText = useErrorText();
   const navigate = useNavigate();
+  const { refresh } = useSession();
   const [search] = useSearchParams();
   const providers = useProviders();
   const redirectError = search.get("error");
@@ -194,7 +198,7 @@ export function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      const { data, error: failure } = await api.POST("/api/v1/auth/login", {
+      const { data, error: failure } = await api().POST("/api/v1/auth/login", {
         body: {
           email: String(form.get("email")),
           password: String(form.get("password")),
@@ -205,6 +209,7 @@ export function LoginPage() {
         return;
       }
       setCsrfToken(data.csrfToken);
+      await refresh();
       navigate("/lists");
     } catch {
       setError(errorText("network_error"));
@@ -296,6 +301,7 @@ export function InvitePage() {
   const { t } = useI18n();
   const errorText = useErrorText();
   const navigate = useNavigate();
+  const { refresh } = useSession();
   const [preview, setPreview] = useState<Preview | "loading" | "invalid">(
     "loading",
   );
@@ -304,7 +310,7 @@ export function InvitePage() {
 
   useEffect(() => {
     let live = true;
-    api
+    api()
       .POST("/api/v1/invitations/preview", { body: { token } })
       .then(({ data }) => {
         if (live) setPreview(data ?? "invalid");
@@ -321,7 +327,7 @@ export function InvitePage() {
     setBusy(true);
     setError(null);
     try {
-      const { data, error: failure } = await api.POST(
+      const { data, error: failure } = await api().POST(
         "/api/v1/invitations/redeem",
         {
           body: {
@@ -337,6 +343,7 @@ export function InvitePage() {
         return;
       }
       setCsrfToken(data.csrfToken);
+      await refresh();
       navigate("/lists");
     } catch {
       setError(errorText("network_error"));
@@ -451,7 +458,7 @@ export function RecoverPage() {
     setBusy(true);
     setError(null);
     try {
-      const { response, error: failure } = await api.POST(
+      const { response, error: failure } = await api().POST(
         "/api/v1/recovery/redeem",
         { body: { token, password } },
       );
