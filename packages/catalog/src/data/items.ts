@@ -735,11 +735,11 @@ const rows: Row[] = [
   [
     "oats",
     "Oats",
-    "Haver",
+    "Havermout",
     "pantry",
     "bag",
     "rolled oats,porridge,oatmeal",
-    "havermout,havervlokken,pap",
+    "haver,havervlokken,pap",
   ],
   [
     "cereal",
@@ -932,11 +932,11 @@ const rows: Row[] = [
   [
     "juice",
     "Juice",
-    "Sap",
+    "Fruitsap",
     "drinks",
     "juice",
     "orange juice,apple juice,fruit juice",
-    "sinaasappelsap,appelsap,vruchtensap,jus d'orange,fruitsap",
+    "sinaasappelsap,appelsap,vruchtensap,jus d'orange,sap",
     "l",
   ],
   [

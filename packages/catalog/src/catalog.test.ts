@@ -164,6 +164,13 @@ describe("validateSvg", () => {
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"></svg>',
     ],
     ["not svg", "<div></div>"],
+    ["two roots", wrap("") + wrap("")],
+    ["nested svg", wrap(wrap(""))],
+    ["text content", wrap("<g>hello</g>")],
+    ["entity", wrap('<path d="M0 0" fill="&#35;fff"/>')],
+    ["duplicate attribute", wrap('<path d="M0 0" d="M1 1"/>')],
+    ["odd transform", wrap('<g transform="skewX(1) foo"/>')],
+    ["single-quoted attr", wrap("<path d='M0 0'/>")],
   ])("rejects %s", (_name, svg) => {
     expect(validateSvg(svg).length).toBeGreaterThan(0);
   });

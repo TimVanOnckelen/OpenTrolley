@@ -81,4 +81,19 @@ describe("parseQuickAdd", () => {
     }
     expect(parseQuickAdd("9999999 kg kaas").quantity).toBeNull();
   });
+
+  it("handles extra edge cases", () => {
+    expect(parseQuickAdd("0 apples").quantity).toBeNull();
+    expect(parseQuickAdd("1/0 kg x").quantity).toBeNull();
+    expect(parseQuickAdd("1 1/2 kg flour")).toMatchObject({
+      quantityDecimal: "1.5",
+      unit: "kg",
+      name: "flour",
+    });
+    expect(parseQuickAdd("1,5 l melk")).toMatchObject({
+      quantityDecimal: "1.5",
+      unit: "l",
+    });
+    expect(parseQuickAdd("7up").quantity).toBeNull();
+  });
 });

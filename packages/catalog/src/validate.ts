@@ -69,6 +69,11 @@ export function validateSvg(svg: string): string[] {
   if (/url\s*\(/i.test(s)) errors.push("contains url() reference");
   if (/javascript:|data:/i.test(s))
     errors.push("contains javascript:/data: URI");
+  if (s.length > 20000) errors.push("svg is larger than 20000 characters");
+  if (/&/.test(s)) errors.push("contains an entity reference");
+  if ((s.match(/<\s*svg\b/gi) ?? []).length !== 1)
+    errors.push("must contain exactly one <svg> element (no nesting)");
+  if (/>\s*[^<\s][^<]*</.test(s)) errors.push("contains text content");
   if (/<!|<\?/.test(s))
     errors.push("contains comment/doctype/processing instruction");
   if (/\bstyle\s*=|<\s*style/i.test(s)) errors.push("contains style");
@@ -81,8 +86,19 @@ export function validateSvg(svg: string): string[] {
     if (closing) continue;
     const attrRe = /([a-zA-Z][\w:-]*)\s*=\s*"([^"]*)"/g;
     let a: RegExpExecArray | null;
+    const seenKeys = new Set<string>();
     while ((a = attrRe.exec(attrs))) {
       const [, key = "", value = ""] = a;
+      if (seenKeys.has(key))
+        errors.push(`duplicate attribute ${key} on <${name}>`);
+      seenKeys.add(key);
+      if (
+        key === "transform" &&
+        !/^(?:\s*(?:translate|scale|rotate)\([-\d.,\s]*\)\s*)+$/.test(value)
+      )
+        errors.push(
+          `transform "${value}" is not a plain translate/scale/rotate`,
+        );
       if (!ALLOWED_ATTRS.has(key))
         errors.push(`disallowed attribute ${key} on <${name}>`);
       if (key === "xmlns" && value !== "http://www.w3.org/2000/svg")
