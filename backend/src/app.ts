@@ -6,8 +6,12 @@ import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import type { Config } from "./config.js";
 import { AppError } from "./errors.js";
 import { buildLoggerOptions } from "./logging.js";
+import { activityRoutes } from "./modules/activity/routes.js";
 import { authRoutes } from "./modules/auth/routes.js";
+import { categoryRoutes } from "./modules/categories/routes.js";
 import { healthRoutes } from "./modules/health/routes.js";
+import { itemRoutes } from "./modules/items/routes.js";
+import { listRoutes } from "./modules/lists/routes.js";
 import { prismaPlugin } from "./plugins/prisma.js";
 import { registerStatic } from "./plugins/static.js";
 import { resolveSessionSecret } from "./secrets.js";
@@ -100,6 +104,10 @@ export async function buildApp({
 
   await app.register(healthRoutes);
   await app.register(authRoutes);
+  await app.register(listRoutes);
+  await app.register(itemRoutes);
+  await app.register(categoryRoutes);
+  await app.register(activityRoutes);
   await registerStatic(app, config);
 
   return app;

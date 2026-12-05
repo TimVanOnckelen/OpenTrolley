@@ -49,6 +49,11 @@ COPY --from=prod-deps /app/package.json ./package.json
 COPY --from=build /app/backend/package.json ./backend/package.json
 COPY --from=build /app/backend/dist ./backend/dist
 COPY --from=build /app/backend/prisma ./backend/prisma
+# Workspace packages the backend imports at runtime (node_modules links to them).
+COPY --from=build /app/packages/catalog/package.json ./packages/catalog/package.json
+COPY --from=build /app/packages/catalog/dist ./packages/catalog/dist
+COPY --from=build /app/packages/sync/package.json ./packages/sync/package.json
+COPY --from=build /app/packages/sync/dist ./packages/sync/dist
 # Built frontends; the server tolerates a missing/empty directory.
 COPY --from=build /app/web/dist ./web/dist
 COPY --from=build /app/backend/admin/dist ./backend/admin/dist

@@ -100,3 +100,175 @@ model Session {
   @@index([userId])
   @@map("sessions")
 }
+
+// ---------------------------------------------------------------------------
+// Lists, items, categories, favorites, recents and activity (#7, #9, #11, #12).
+//
+// Conventions for every mutable entity (groundwork for sync, #14):
+//   - `id` is a client-generatable UUID.
+//   - `version` increments on every change; `updatedAt` is informational only.
+//   - `serverSeq` is a household-wide monotonic sequence (see HouseholdSeq),
+//     assigned on every change, so a client can ask for "changes since seq".
+//   - `deletedAt` is the tombstone; rows are only purged by retention cleanup.
+//   - `rank` is a fractional-index string (packages/sync). Ordering is always
+//     (rank, id) compared as plain code units in application code, never by a
+//     database collation.
+// householdId / user columns are plain UUIDs without foreign keys on purpose:
+// history must survive member removal, and household scoping is enforced in
+// every query.
+// ---------------------------------------------------------------------------
+
+/// One row per household; `lastSeq` is the last assigned serverSeq.
+model HouseholdSeq {
+  householdId String @id @db.Uuid
+  lastSeq     BigInt @default(0)
+
+  @@map("household_seq")
+}
+
+model ShoppingList {
+  id             String              @id @default(uuid()) @db.Uuid
+  householdId    String              @db.Uuid
+  name           String
+  rank           String
+  archivedAt     DateTime?           @db.Timestamptz(3)
+  deletedAt      DateTime?           @db.Timestamptz(3)
+  createdBy      String?             @db.Uuid
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+  version        Int                 @default(1)
+  serverSeq      BigInt
+  items          ShoppingItem[]
+  categoryOrders ListCategoryOrder[]
+
+  @@index([householdId, deletedAt])
+  @@index([householdId, serverSeq])
+  @@map("shopping_lists")
+}
+
+/// Household category. `catalogKey` is set for categories seeded from the
+/// catalog; custom categories have none. `label` overrides the localized
+/// catalog label (required for custom categories).
+model Category {
+  id          String              @id @default(uuid()) @db.Uuid
+  householdId String              @db.Uuid
+  catalogKey  String?
+  label       String?
+  iconKey     String
+  hidden      Boolean             @default(false)
+  rank        String
+  deletedAt   DateTime?           @db.Timestamptz(3)
+  createdAt   DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime            @updatedAt @db.Timestamptz(3)
+  version     Int                 @default(1)
+  serverSeq   BigInt
+  listOrders  ListCategoryOrder[]
+
+  @@unique([householdId, catalogKey])
+  @@index([householdId, serverSeq])
+  @@map("categories")
+}
+
+/// Per-list override of the default category rank.
+model ListCategoryOrder {
+  listId      String       @db.Uuid
+  categoryId  String       @db.Uuid
+  householdId String       @db.Uuid
+  rank        String
+  version     Int          @default(1)
+  serverSeq   BigInt
+  /// Tombstone: the override was reset to the household default.
+  deletedAt   DateTime?    @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
+  list        ShoppingList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  category    Category     @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([listId, categoryId])
+  @@index([householdId, serverSeq])
+  @@map("list_category_orders")
+}
+
+model ShoppingItem {
+  id            String       @id @default(uuid()) @db.Uuid
+  householdId   String       @db.Uuid
+  listId        String       @db.Uuid
+  name          String
+  catalogId     String?
+  originalText  String?
+  iconKey       String?
+  quantity      Decimal?     @db.Decimal(18, 6)
+  unit          String?
+  note          String?
+  categoryId    String?      @db.Uuid
+  rank          String
+  checkedAt     DateTime?    @db.Timestamptz(3)
+  checkedBy     String?      @db.Uuid
+  checkedByName String?
+  createdBy     String?      @db.Uuid
+  createdByName String?
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
+  deletedAt     DateTime?    @db.Timestamptz(3)
+  version       Int          @default(1)
+  serverSeq     BigInt
+  list          ShoppingList @relation(fields: [listId], references: [id], onDelete: Cascade)
+
+  @@index([householdId, listId, deletedAt])
+  @@index([householdId, serverSeq])
+  @@map("shopping_items")
+}
+
+/// Personal favorite. `key` is `c:<catalogId>` or `n:<normalized name>`.
+model Favorite {
+  id          String   @id @default(uuid()) @db.Uuid
+  householdId String   @db.Uuid
+  userId      String   @db.Uuid
+  key         String
+  catalogId   String?
+  name        String
+  unit        String?
+  categoryId  String?  @db.Uuid
+  iconKey     String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([userId, key])
+  @@index([householdId])
+  @@map("favorites")
+}
+
+/// Household-wide learned frequency. Never stores notes.
+model RecentItem {
+  id          String   @id @default(uuid()) @db.Uuid
+  householdId String   @db.Uuid
+  key         String
+  catalogId   String?
+  name        String
+  unit        String?
+  categoryId  String?  @db.Uuid
+  iconKey     String?
+  useCount    Int      @default(1)
+  lastUsedAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([householdId, key])
+  @@map("recent_items")
+}
+
+/// Append-only history. `actorName` is a snapshot so attribution survives
+/// removal of the member. `summary` never contains notes.
+model ActivityEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  householdId String   @db.Uuid
+  serverSeq   BigInt
+  actorId     String?  @db.Uuid
+  actorName   String
+  action      String
+  targetType  String
+  targetId    String   @db.Uuid
+  listId      String?  @db.Uuid
+  summary     Json
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([householdId, serverSeq])
+  @@index([householdId, listId, serverSeq])
+  @@map("activity_events")
+}

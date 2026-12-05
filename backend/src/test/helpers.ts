@@ -37,8 +37,13 @@ export async function resetDatabase(): Promise<void> {
     datasources: { db: { url: TEST_DATABASE_URL! } },
   });
   try {
+    // Truncate every table (feature tables have no foreign keys to households).
+    const tables = await prisma.$queryRaw<{ tablename: string }[]>`
+      SELECT tablename FROM pg_tables
+      WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
+    const list = tables.map((t) => `"${t.tablename}"`).join(", ");
     await prisma.$executeRawUnsafe(
-      'TRUNCATE TABLE "sessions", "memberships", "users", "households", "server_state" RESTART IDENTITY CASCADE',
+      `TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`,
     );
   } finally {
     await prisma.$disconnect();

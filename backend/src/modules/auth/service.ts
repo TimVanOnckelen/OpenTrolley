@@ -11,6 +11,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 
 import type { Config } from "../../config.js";
 import { errors } from "../../errors.js";
+import { seedCategories } from "../categories/service.js";
 import { hashPassword, validatePassword, verifyPassword } from "./password.js";
 import { csrfTokenFor, generateToken, hashToken, safeEqual } from "./tokens.js";
 
@@ -351,6 +352,7 @@ export async function performSetup(
       const household = await tx.household.create({
         data: { name: input.householdName },
       });
+      await seedCategories(tx, household.id);
       const user = await tx.user.create({
         data: { email, displayName: input.displayName, passwordHash },
       });
