@@ -26,7 +26,13 @@ interface SnackbarApi {
   dismiss(): void;
 }
 
-const SnackbarContext = createContext<SnackbarApi | null>(null);
+interface SnackbarInternals extends SnackbarApi {
+  current: SnackbarOptions | null;
+  /** Modals register while open: the snackbar is then drawn inside them (above the modal layer). */
+  registerModal(): () => void;
+}
+
+const SnackbarContext = createContext<SnackbarInternals | null>(null);
 
 export function useSnackbar(): SnackbarApi {
   const ctx = useContext(SnackbarContext);
@@ -35,9 +41,18 @@ export function useSnackbar(): SnackbarApi {
   return ctx;
 }
 
+/** Registers an open modal so the snackbar renders inside it; call with the modal's visibility. */
+export function useSnackbarModal(visible: boolean) {
+  const ctx = useContext(SnackbarContext);
+  const register = ctx?.registerModal;
+  useEffect(() => {
+    if (!visible || !register) return;
+    return register();
+  }, [visible, register]);
+}
+
 export function SnackbarProvider({ children }: { children: ReactNode }) {
-  const { theme, t } = useApp();
-  const insets = useSafeAreaInsets();
+  const [modals, setModals] = useState(0);
   const [current, setCurrent] = useState<SnackbarOptions | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -58,7 +73,30 @@ export function SnackbarProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => () => clearTimeout(timer.current), []);
-  const api = useMemo(() => ({ show, dismiss }), [show, dismiss]);
+  const registerModal = useCallback(() => {
+    setModals((n) => n + 1);
+    return () => setModals((n) => n - 1);
+  }, []);
+  const api = useMemo(
+    () => ({ show, dismiss, current, registerModal }),
+    [show, dismiss, current, registerModal],
+  );
+
+  return (
+    <SnackbarContext.Provider value={api}>
+      {children}
+      {modals === 0 ? <SnackbarView placement="bottom" /> : null}
+    </SnackbarContext.Provider>
+  );
+}
+
+/** The visible snackbar. Rendered by the provider, and inside each open modal (placement "top"). */
+export function SnackbarView({ placement }: { placement: "bottom" | "top" }) {
+  const { theme, t } = useApp();
+  const insets = useSafeAreaInsets();
+  const ctx = useContext(SnackbarContext);
+  if (!ctx) return null;
+  const { current, dismiss } = ctx;
 
   const bg =
     current?.tone === "danger" ? theme.colors.danger : theme.colors.text; // inverse surface
@@ -68,8 +106,7 @@ export function SnackbarProvider({ children }: { children: ReactNode }) {
       : theme.colors.background;
 
   return (
-    <SnackbarContext.Provider value={api}>
-      {children}
+    <>
       {current ? (
         <View
           pointerEvents="box-none"
@@ -77,7 +114,9 @@ export function SnackbarProvider({ children }: { children: ReactNode }) {
             position: "absolute",
             left: Math.max(insets.left, theme.spacing.md),
             right: Math.max(insets.right, theme.spacing.md),
-            bottom: Math.max(insets.bottom, theme.spacing.md) + 56,
+            ...(placement === "bottom"
+              ? { bottom: Math.max(insets.bottom, theme.spacing.md) + 56 }
+              : { top: Math.max(insets.top, theme.spacing.md) }),
           }}
         >
           <View
@@ -134,6 +173,6 @@ export function SnackbarProvider({ children }: { children: ReactNode }) {
           </View>
         </View>
       ) : null}
-    </SnackbarContext.Provider>
+    </>
   );
 }

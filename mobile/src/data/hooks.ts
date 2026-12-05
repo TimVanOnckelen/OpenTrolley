@@ -293,7 +293,10 @@ function useOptimisticItem<V, R = unknown>(
       return { previous };
     },
     onError: (error, _v, ctx) => {
-      if (ctx?.previous) qc.setQueryData(keys.items(listId), ctx.previous);
+      // With other changes in flight the snapshot would also undo their optimistic state;
+      // the refetch after the last one settles restores the server truth instead.
+      if (ctx?.previous && qc.isMutating({ mutationKey }) <= 1)
+        qc.setQueryData(keys.items(listId), ctx.previous);
       onError(error);
     },
     // Refetch only once the last in-flight mutation settles; an earlier refetch would

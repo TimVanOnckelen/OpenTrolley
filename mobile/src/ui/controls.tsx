@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReducedMotion } from "../platform/device";
 import { useApp } from "../state/AppProvider";
 import { AppText, Button } from "./components";
+import { SnackbarView, useSnackbarModal } from "./Snackbar";
 
 /** Small tappable control (>= touch target) with a text glyph and a mandatory accessible label. */
 export function IconButton({
@@ -133,6 +134,7 @@ export function Sheet({
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   const dialog = variant === "dialog";
+  useSnackbarModal(visible);
   return (
     <Modal
       visible={visible}
@@ -209,6 +211,7 @@ export function Sheet({
             </View>
           ) : null}
         </View>
+        <SnackbarView placement="top" />
       </KeyboardAvoidingView>
     </Modal>
   );

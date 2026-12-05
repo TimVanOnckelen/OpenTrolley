@@ -1,6 +1,6 @@
 import type { Item } from "@opentrolley/api-client";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { FlatList, RefreshControl, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -109,6 +109,21 @@ function ListDetail({ id }: { id: string }) {
     }
     return out;
   }, [grouped, groups, active, completed]);
+
+  const checkMutate = check.mutate;
+  const updateMutate = update.mutate;
+  // Stable callbacks keep the memoized rows from re-rendering on every parent render.
+  const onToggle = useCallback(
+    (it: Item) => checkMutate({ id: it.id, checked: !it.checked }),
+    [checkMutate],
+  );
+  const onQuantity = useCallback(
+    (it: Item, quantity: string | null) => {
+      if (quantity !== it.quantity)
+        updateMutate({ id: it.id, patch: { quantity } });
+    },
+    [updateMutate],
+  );
 
   function onDelete(item: Item) {
     setEditing(null);
@@ -331,13 +346,8 @@ function ListDetail({ id }: { id: string }) {
                       }
                     : undefined
                 }
-                onToggle={(it) =>
-                  check.mutate({ id: it.id, checked: !it.checked })
-                }
-                onQuantity={(it, quantity) => {
-                  if (quantity !== it.quantity)
-                    update.mutate({ id: it.id, patch: { quantity } });
-                }}
+                onToggle={onToggle}
+                onQuantity={onQuantity}
                 onEdit={setEditing}
               />
             );
