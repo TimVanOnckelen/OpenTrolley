@@ -4,6 +4,7 @@ import type { HTMLAttributes } from "react";
 
 import { useI18n } from "../i18n/index.js";
 import { unitLabel } from "../lib/items.js";
+import { EntitySyncState } from "../sync/SyncStatus.js";
 import { CatalogIcon } from "./CatalogIcon.js";
 
 export interface RowReorder {
@@ -71,6 +72,7 @@ export function ItemRow({
           </span>
         ) : null}
         {item.note ? <span className="item__meta">{item.note}</span> : null}
+        <EntitySyncState entityId={item.id} />
       </div>
       {showSteppers ? (
         <div

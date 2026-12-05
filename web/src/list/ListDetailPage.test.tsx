@@ -16,9 +16,16 @@ function setup(role: "editor" | "viewer" = "editor") {
     role,
     lists: [list],
     items: [
-      makeItem(list.id, "Apples", { iconKey: "apple", quantity: "2" }),
+      makeItem(list.id, "Apples", {
+        iconKey: "apple",
+        quantity: "2",
+        catalogId: "apple",
+      }),
       makeItem(list.id, "Milk", { categoryId: CAT.dairy }),
-      makeItem(list.id, "Bread", { categoryId: CAT.bakery }),
+      makeItem(list.id, "Bread", {
+        categoryId: CAT.bakery,
+        catalogId: "bread",
+      }),
       makeItem(list.id, "Old cheese", {
         categoryId: CAT.dairy,
         checked: true,
@@ -54,18 +61,19 @@ describe("list detail", () => {
     renderApp(`/lists/${list.id}`);
     const input = await screen.findByRole("combobox", { name: "Add an item" });
     await user.type(input, "3 kg potatoes{Enter}");
-    await waitFor(() =>
-      expect(server.called(`POST /lists/${list.id}/quick-add`)).toHaveLength(1),
-    );
-    expect(
-      server.called(`POST /lists/${list.id}/quick-add`)[0]?.body,
-    ).toMatchObject({
-      text: "3 kg potatoes",
-      onDuplicate: "ask",
+    await waitFor(() => expect(server.pushedOps("create")).toHaveLength(1));
+    expect(server.pushedOps("create")[0]?.payload).toMatchObject({
+      listId: list.id,
+      name: expect.stringMatching(/potatoes/i),
+      quantity: "3",
+      unit: "kg",
+      originalText: "3 kg potatoes",
     });
-    expect(
-      await screen.findByRole("checkbox", { name: "potatoes" }),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("checkbox", { name: /potatoes/i }),
+      ).toBeInTheDocument(),
+    );
     expect(input).toHaveValue("");
   });
 
@@ -78,15 +86,13 @@ describe("list detail", () => {
     expect(option.querySelector("svg")).not.toBeNull();
     await user.click(option);
     await waitFor(() =>
-      expect(
-        server.called(`POST /lists/${list.id}/quick-add`)[0]?.body,
-      ).toMatchObject({
-        text: "Bananas",
+      expect(server.pushedOps("create")[0]?.payload).toMatchObject({
+        name: expect.stringMatching(/banana/i),
         categoryId: CAT.produce,
       }),
     );
     expect(
-      await screen.findByRole("checkbox", { name: "Bananas" }),
+      await screen.findByRole("checkbox", { name: /banana/i }),
     ).toBeInTheDocument();
   });
 
@@ -98,10 +104,8 @@ describe("list detail", () => {
     await screen.findByRole("option", { name: /Bananas/ });
     await user.keyboard("{ArrowDown}{Enter}");
     await waitFor(() =>
-      expect(
-        server.called(`POST /lists/${list.id}/quick-add`)[0]?.body,
-      ).toMatchObject({
-        text: "Bananas",
+      expect(server.pushedOps("create")[0]?.payload).toMatchObject({
+        name: expect.stringMatching(/banana/i),
       }),
     );
   });
@@ -130,14 +134,11 @@ describe("list detail", () => {
       within(dialog).getByRole("button", { name: "Add to existing amount" }),
     );
     await waitFor(() =>
-      expect(
-        server
-          .called(`POST /lists/${list.id}/quick-add`)
-          .map((c) => (c.body as { onDuplicate: string }).onDuplicate),
-      ).toEqual(["ask", "merge"]),
+      expect(server.pushedOps("update", server.items[0]!.id)).toHaveLength(1),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(server.items.find((i) => i.name === "Apples")?.quantity).toBe("3");
+    expect(server.pushedOps("create")).toHaveLength(0);
   });
 
   it("can add a duplicate as a separate item", async () => {
@@ -166,17 +167,15 @@ describe("list detail", () => {
         within(completed).getByRole("checkbox", { name: "Milk" }),
       ).toBeChecked(),
     );
-    expect(
-      server.called(`POST /items/${server.items[1]!.id}/check`),
-    ).toHaveLength(1);
+    await waitFor(() =>
+      expect(server.pushedOps("check", server.items[1]!.id)).toHaveLength(1),
+    );
 
     await user.click(
       within(completed).getByRole("checkbox", { name: "Old cheese" }),
     );
     await waitFor(() =>
-      expect(
-        server.called(`POST /items/${server.items[3]!.id}/uncheck`),
-      ).toHaveLength(1),
+      expect(server.pushedOps("uncheck", server.items[3]!.id)).toHaveLength(1),
     );
     await waitFor(() =>
       expect(
@@ -190,29 +189,39 @@ describe("list detail", () => {
     );
   });
 
-  it("rolls back an optimistic check and shows an error when the server rejects it", async () => {
+  it("keeps a rejected change visible and offers retry and dismiss", async () => {
     const { list, server, user } = setup();
     renderApp(`/lists/${list.id}`);
     const box = await screen.findByRole("checkbox", { name: "Milk" });
-    const original = server.fetch.getMockImplementation() as (
-      req: Request,
-    ) => Promise<Response>;
-    server.fetch.mockImplementation((req: Request) =>
-      req.url.includes("/check")
-        ? Promise.resolve(
-            new Response(
-              JSON.stringify({ error: { code: "boom", message: "x" } }),
-              { status: 500, headers: { "content-type": "application/json" } },
-            ),
-          )
-        : original(req),
-    );
+    server.reject = (m) => (m.op === "check" ? "validation_error" : null);
     await user.click(box);
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Something went wrong",
-    );
+    const issue = await screen.findByTestId("rejected-mutation");
+    expect(issue).toHaveTextContent("Check Milk");
+    expect(issue).toHaveTextContent("The server found a problem");
+    // The rejected change is not applied locally.
+    expect(screen.getByRole("checkbox", { name: "Milk" })).not.toBeChecked();
+    expect(
+      await screen.findByText(/1 change could not be synced/),
+    ).toBeVisible();
+
+    server.reject = null;
+    await user.click(within(issue).getByRole("button", { name: "Try again" }));
     await waitFor(() =>
-      expect(screen.getByRole("checkbox", { name: "Milk" })).not.toBeChecked(),
+      expect(screen.getByRole("checkbox", { name: "Milk" })).toBeChecked(),
+    );
+    expect(screen.queryByTestId("rejected-mutation")).toBeNull();
+
+    server.reject = (m) => (m.op === "uncheck" ? "insufficient_role" : null);
+    await user.click(
+      within(screen.getByRole("region", { name: /Completed/ })).getByRole(
+        "checkbox",
+        { name: "Milk" },
+      ),
+    );
+    const again = await screen.findByTestId("rejected-mutation");
+    await user.click(within(again).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("rejected-mutation")).toBeNull(),
     );
   });
 
@@ -224,26 +233,18 @@ describe("list detail", () => {
         name: "Increase quantity of Apples",
       }),
     );
-    const patch = server.called(`PATCH /items/${server.items[0]!.id}`)[0];
-    await waitFor(() =>
-      expect(
-        patch ?? server.called(`PATCH /items/${server.items[0]!.id}`)[0],
-      ).toBeTruthy(),
-    );
-    expect(
-      server.called(`PATCH /items/${server.items[0]!.id}`)[0]?.body,
-    ).toEqual({ quantity: "3" });
+    const id = server.items[0]!.id;
+    await waitFor(() => expect(server.pushedOps("update", id)).toHaveLength(1));
+    expect(server.pushedOps("update", id)[0]?.payload).toEqual({
+      quantity: "3",
+    });
     await user.click(
       screen.getByRole("button", { name: "Decrease quantity of Apples" }),
     );
-    await waitFor(() =>
-      expect(server.called(`PATCH /items/${server.items[0]!.id}`)).toHaveLength(
-        2,
-      ),
-    );
-    expect(
-      server.called(`PATCH /items/${server.items[0]!.id}`)[1]?.body,
-    ).toEqual({ quantity: "2" });
+    await waitFor(() => expect(server.pushedOps("update", id)).toHaveLength(2));
+    expect(server.pushedOps("update", id)[1]?.payload).toEqual({
+      quantity: "2",
+    });
   });
 
   it("clears completed items and undoes it", async () => {
@@ -253,9 +254,7 @@ describe("list detail", () => {
       await screen.findByRole("button", { name: "Clear completed" }),
     );
     await waitFor(() =>
-      expect(
-        server.called(`POST /lists/${list.id}/items/clear-completed`),
-      ).toHaveLength(1),
+      expect(server.pushedOps("delete", server.items[3]!.id)).toHaveLength(1),
     );
     expect(
       await screen.findByText("1 completed item cleared"),
@@ -263,9 +262,7 @@ describe("list detail", () => {
     expect(screen.queryByRole("checkbox", { name: "Old cheese" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() =>
-      expect(
-        server.called(`POST /items/${server.items[3]!.id}/restore`),
-      ).toHaveLength(1),
+      expect(server.pushedOps("restore", server.items[3]!.id)).toHaveLength(1),
     );
     expect(
       await screen.findByRole("checkbox", { name: "Old cheese" }),
@@ -285,11 +282,8 @@ describe("list detail", () => {
       within(sheet).getByRole("button", { name: "Save changes" }),
     );
     const id = server.items[2]!.id;
-    await waitFor(() =>
-      expect(server.called(`PATCH /items/${id}`)).toHaveLength(1),
-    );
-    expect(server.called(`PATCH /items/${id}`)[0]?.body).toEqual({
-      expectedVersion: 1,
+    await waitFor(() => expect(server.pushedOps("update", id)).toHaveLength(1));
+    expect(server.pushedOps("update", id)[0]?.payload).toEqual({
       name: "Rye bread",
       quantity: "1.5",
     });
@@ -304,12 +298,10 @@ describe("list detail", () => {
         name: "Delete item",
       }),
     );
-    await waitFor(() =>
-      expect(server.called(`DELETE /items/${id}`)).toHaveLength(1),
-    );
+    await waitFor(() => expect(server.pushedOps("delete", id)).toHaveLength(1));
     await user.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() =>
-      expect(server.called(`POST /items/${id}/restore`)).toHaveLength(1),
+      expect(server.pushedOps("restore", id)).toHaveLength(1),
     );
   });
 
@@ -333,14 +325,11 @@ describe("list detail", () => {
     await user.click(await screen.findByRole("button", { name: "Flat list" }));
     await user.click(screen.getByRole("button", { name: "Reorder items" }));
     await user.click(screen.getByRole("button", { name: "Move Milk up" }));
+    const moved = server.items[1]!.id;
     await waitFor(() =>
-      expect(
-        server.called(`POST /items/${server.items[1]!.id}/move`),
-      ).toHaveLength(1),
+      expect(server.pushedOps("move", moved)).toHaveLength(1),
     );
-    expect(
-      server.called(`POST /items/${server.items[1]!.id}/move`)[0]?.body,
-    ).toEqual({
+    expect(server.pushedOps("move", moved)[0]?.payload).toEqual({
       beforeId: server.items[0]!.id,
     });
   });

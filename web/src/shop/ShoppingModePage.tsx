@@ -19,6 +19,7 @@ import {
 } from "../api/hooks.js";
 import { useSession } from "../auth/AuthProvider.js";
 import { CatalogIcon } from "../components/CatalogIcon.js";
+import { EntitySyncState, SyncStatusBar } from "../sync/SyncStatus.js";
 import { useI18n } from "../i18n/index.js";
 import {
   activeItems,
@@ -84,8 +85,7 @@ export function ShoppingModePage() {
   const toast = useToast();
   const session = useSession();
   const list = useList(id);
-  // Collaborator changes arrive without a manual refresh: poll while the screen is visible.
-  const items = useItems(id, { poll: 5_000 });
+  const items = useItems(id);
   const categories = useCategories(locale);
   const order = useCategoryOrder(id, locale);
   const actor = session.user
@@ -149,6 +149,7 @@ export function ShoppingModePage() {
                 {[qty, item.note].filter(Boolean).join(" · ")}
               </span>
             ) : null}
+            <EntitySyncState entityId={item.id} />
           </span>
         </label>
       </li>
@@ -186,6 +187,8 @@ export function ShoppingModePage() {
           </p>
         ) : null}
       </header>
+
+      <SyncStatusBar />
 
       {!session.canEdit ? (
         <p className="notice" role="note">

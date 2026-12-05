@@ -18,6 +18,8 @@ export function createQueryClient(): QueryClient {
     }),
     defaultOptions: {
       queries: {
+        // Offline-first: never pause queries just because navigator reports offline.
+        networkMode: "always",
         staleTime: 5_000,
         // Do not hammer the server for client errors; retry transient ones once.
         retry: (count, error) =>

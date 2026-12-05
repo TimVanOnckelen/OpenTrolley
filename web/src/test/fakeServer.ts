@@ -87,8 +87,25 @@ export interface FakeServer {
   categoryRanks: Record<string, string>;
   session: { role: Role | null };
   failItems: boolean;
+  /** Every fetch rejects like a dropped connection. */
+  offline: boolean;
+  /** Mutations the sync endpoint received (including duplicates). */
+  pushed: Record<string, unknown>[];
+  /** Apply the next N pushes but drop the response (network failure mid-push). */
+  dropPushResponses: number;
+  /** Answer pushes with this HTTP status (server trouble) instead of processing them. */
+  failPush: number | null;
+  /** Next pull answers 410 resync_required once. */
+  resyncRequired: boolean;
+  /** Return a rejection code to reject a mutation. */
+  reject: ((m: Record<string, unknown>) => string | null) | null;
+  seq: number;
+  /** Apply a change on the server as another device would (bumps serverSeq). */
+  touch(entity: Item | ShoppingList): void;
   fetch: ReturnType<typeof vi.fn>;
   called(key: string): FakeServer["calls"];
+  /** Pushed mutations matching op and entity id (any duplicates included). */
+  pushedOps(op: string, entityId?: string): Record<string, unknown>[];
 }
 
 const json = (status: number, body: unknown) =>
@@ -110,8 +127,24 @@ export function installFakeServer(
     categoryRanks: {},
     session: { role: init.role === undefined ? "editor" : init.role },
     failItems: false,
+    offline: false,
+    pushed: [],
+    dropPushResponses: 0,
+    failPush: null,
+    resyncRequired: false,
+    reject: null,
+    seq: 1,
+    touch: (entity) => {
+      entity.serverSeq = String(++server.seq);
+      (entity as { version: number }).version += 1;
+    },
     fetch: vi.fn(),
     called: (key) => server.calls.filter((c) => c.key === key),
+    pushedOps: (op, entityId) =>
+      server.pushed.filter(
+        (m) =>
+          m.op === op && (entityId === undefined || m.entityId === entityId),
+      ),
   };
 
   const counts = () => {
@@ -124,7 +157,193 @@ export function installFakeServer(
     }
   };
 
+  const seen = new Map<string, Record<string, unknown>>();
+  const changeOf = (entity: "item" | "list", row: Item | ShoppingList) => ({
+    entity,
+    id: row.id,
+    serverSeq: row.serverSeq,
+    deleted: Boolean(row.deletedAt),
+    data: row,
+  });
+  const allChanges = () => [
+    ...server.lists.map((l) => changeOf("list", l)),
+    ...server.items.map((i) => changeOf("item", i)),
+  ];
+  const categoryChanges = () =>
+    categories.map((c) => ({
+      entity: "category",
+      id: c.id,
+      serverSeq: c.serverSeq,
+      deleted: false,
+      data: c,
+    }));
+
+  function applyMutation(m: Record<string, unknown>) {
+    const p = (m.payload ?? {}) as Record<string, unknown>;
+    const id = String(m.entityId);
+    const stamp = (row: Item | ShoppingList) => {
+      row.serverSeq = String(++server.seq);
+      (row as { version: number }).version += 1;
+    };
+    const deny = server.reject?.(m);
+    if (deny) return { status: "rejected", code: deny, message: deny };
+    if (server.session.role === "viewer")
+      return {
+        status: "rejected",
+        code: "insufficient_role",
+        message: "read only",
+      };
+    if (m.entity === "list") {
+      if (m.op === "create") {
+        const list = makeList(String(p.name), {
+          id,
+          rank: String(p.rank ?? "n"),
+        });
+        server.lists.push(list);
+        stamp(list);
+        return { status: "accepted", change: changeOf("list", list) };
+      }
+      const list = server.lists.find((l) => l.id === id);
+      if (!list)
+        return {
+          status: "rejected",
+          code: "entity_not_found",
+          message: "gone",
+        };
+      if (m.op === "rename") list.name = String(p.name);
+      else if (m.op === "archive") list.archivedAt = "2026-02-01T00:00:00.000Z";
+      else if (m.op === "unarchive") list.archivedAt = null;
+      else if (m.op === "delete") list.deletedAt = "2026-02-01T00:00:00.000Z";
+      else if (m.op === "restore") list.deletedAt = null;
+      else if (m.op === "move") {
+        const target = server.lists.find(
+          (l) => l.id === (p.beforeId ?? p.afterId),
+        );
+        if (target) list.rank = target.rank + (p.beforeId ? "0" : "V");
+      }
+      stamp(list);
+      return { status: "accepted", change: changeOf("list", list) };
+    }
+    if (m.op === "create") {
+      if (server.items.some((i) => i.id === id))
+        return { status: "rejected", code: "id_exists", message: "exists" };
+      const item = makeItem(String(p.listId), String(p.name), {
+        id,
+        quantity: (p.quantity as string | null) ?? null,
+        unit: (p.unit as string | null) ?? null,
+        note: (p.note as string | null) ?? null,
+        catalogId: (p.catalogId as string | null) ?? null,
+        iconKey: (p.iconKey as string | null) ?? null,
+        ...(p.categoryId
+          ? {
+              categoryId: String(p.categoryId),
+              effectiveCategoryId: String(p.categoryId),
+            }
+          : {}),
+        ...(p.rank ? { rank: String(p.rank) } : {}),
+      });
+      server.items.push(item);
+      stamp(item);
+      return { status: "accepted", change: changeOf("item", item) };
+    }
+    const item = server.items.find((i) => i.id === id);
+    if (!item)
+      return { status: "rejected", code: "entity_not_found", message: "gone" };
+    if (m.op === "check") {
+      item.checked = true;
+      item.checkedAt = new Date().toISOString();
+      item.checkedBy = { id: "u1", name: "Sam" };
+    } else if (m.op === "uncheck") {
+      item.checked = false;
+      item.checkedAt = null;
+      item.checkedBy = null;
+    } else if (m.op === "delete") item.deletedAt = "2026-02-01T00:00:00.000Z";
+    else if (m.op === "restore") item.deletedAt = null;
+    else if (m.op === "update") Object.assign(item, p);
+    else if (m.op === "move") {
+      const target = server.items.find(
+        (i) => i.id === (p.beforeId ?? p.afterId),
+      );
+      if (target) item.rank = target.rank + (p.beforeId ? "0" : "V");
+    }
+    stamp(item);
+    return { status: "accepted", change: changeOf("item", item) };
+  }
+
+  function handleSync(
+    path: string,
+    method: string,
+    url: URL,
+    body: Record<string, unknown> | undefined,
+  ): Response {
+    if (path === "/sync/snapshot") {
+      counts();
+      const live = allChanges().filter((c) => !c.deleted);
+      return json(200, {
+        cursor: String(server.seq),
+        serverTime: Date.now(),
+        lists: live.filter((c) => c.entity === "list"),
+        items: live.filter((c) => c.entity === "item"),
+        categories: categoryChanges(),
+        listCategoryOrders: server.lists.flatMap((l) =>
+          Object.entries(server.categoryRanks).map(([categoryId, rank]) => ({
+            entity: "listCategoryOrder",
+            id: `${l.id}:${categoryId}`,
+            serverSeq: "1",
+            deleted: false,
+            data: {
+              listId: l.id,
+              categoryId,
+              rank,
+              version: 1,
+              serverSeq: "1",
+            },
+          })),
+        ),
+      });
+    }
+    if (path === "/sync/pull") {
+      if (server.resyncRequired) {
+        server.resyncRequired = false;
+        return err(410, "resync_required", "stale");
+      }
+      counts();
+      const cursor = Number(url.searchParams.get("cursor") ?? 0);
+      return json(200, {
+        changes: allChanges().filter((c) => Number(c.serverSeq) > cursor),
+        cursor: String(server.seq),
+        hasMore: false,
+        serverTime: Date.now(),
+      });
+    }
+    if (path === "/sync/push" && method === "POST") {
+      if (server.failPush) return err(server.failPush, "unavailable");
+      const results = (
+        (body?.mutations ?? []) as Record<string, unknown>[]
+      ).map((m) => {
+        server.pushed.push(m);
+        const key = String(m.mutationId);
+        const previous = seen.get(key);
+        if (previous) return { ...previous, duplicate: true };
+        const result = { mutationId: key, ...applyMutation(m) };
+        seen.set(key, result);
+        return result;
+      });
+      if (server.dropPushResponses > 0) {
+        server.dropPushResponses--;
+        throw new TypeError("network dropped");
+      }
+      return json(200, {
+        results,
+        cursor: String(server.seq),
+        serverTime: Date.now(),
+      });
+    }
+    return err(404, "not_found", "unhandled " + path);
+  }
+
   async function handle(request: Request): Promise<Response> {
+    if (server.offline) throw new TypeError("offline");
     const url = new URL(request.url);
     const path = url.pathname.replace(/^\/api\/v1/, "");
     const method = request.method;
@@ -162,6 +381,12 @@ export function installFakeServer(
     }
     if (server.session.role === "viewer" && method !== "GET") {
       return err(403, "forbidden");
+    }
+
+    if (path.startsWith("/sync/")) return handleSync(path, method, url, body);
+    if (path === "/auth/logout") {
+      server.session.role = null;
+      return json(200, {});
     }
 
     if (path === "/lists" && method === "GET") {

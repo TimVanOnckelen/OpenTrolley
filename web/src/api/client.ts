@@ -11,6 +11,10 @@ export function setCsrfToken(token: string | undefined): void {
   csrfToken = token;
 }
 
+export function hasCsrfToken(): boolean {
+  return csrfToken !== undefined;
+}
+
 let client: OpenTrolleyApiClient | undefined;
 
 /** Typed API client: cookie session + CSRF header on mutating requests. */

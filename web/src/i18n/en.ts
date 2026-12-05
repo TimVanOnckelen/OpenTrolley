@@ -1,4 +1,5 @@
 import { shoppingEn } from "./shopping.en.js";
+import { syncEn } from "./sync.en.js";
 
 export const en = {
   "app.name": "OpenTrolley",
@@ -101,6 +102,7 @@ export const en = {
   "settings.language.nl": "Nederlands",
   "notfound.title": "Page not found",
   ...shoppingEn,
+  ...syncEn,
 } as const;
 
 export type MessageKey = keyof typeof en;

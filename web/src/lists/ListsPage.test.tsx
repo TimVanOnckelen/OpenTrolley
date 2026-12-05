@@ -83,7 +83,7 @@ describe("lists overview", () => {
     await user.type(within(dialog).getByLabelText(/^List name/), "Barbecue");
     await user.click(within(dialog).getByRole("button", { name: "Create" }));
     await waitFor(() =>
-      expect(server.called("POST /lists")[0]?.body).toEqual({
+      expect(server.pushedOps("create")[0]?.payload).toMatchObject({
         name: "Barbecue",
       }),
     );
@@ -103,14 +103,14 @@ describe("lists overview", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "Delete this list?",
     });
-    expect(server.called(`DELETE /lists/${list.id}`)).toHaveLength(0);
+    expect(server.pushedOps("delete", list.id)).toHaveLength(0);
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() =>
-      expect(server.called(`DELETE /lists/${list.id}`)).toHaveLength(1),
+      expect(server.pushedOps("delete", list.id)).toHaveLength(1),
     );
     await user.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() =>
-      expect(server.called(`POST /lists/${list.id}/restore`)).toHaveLength(1),
+      expect(server.pushedOps("restore", list.id)).toHaveLength(1),
     );
     expect(
       await screen.findByRole("link", { name: /Hardware/ }),
@@ -127,16 +127,14 @@ describe("lists overview", () => {
       await screen.findByRole("button", { name: "Reorder lists" }),
     );
     await user.click(screen.getByRole("button", { name: "Move Beta up" }));
-    await waitFor(() =>
-      expect(server.called(`POST /lists/${b.id}/move`)).toHaveLength(1),
-    );
-    expect(server.called(`POST /lists/${b.id}/move`)[0]?.body).toEqual({
+    await waitFor(() => expect(server.pushedOps("move", b.id)).toHaveLength(1));
+    expect(server.pushedOps("move", b.id)[0]?.payload).toEqual({
       beforeId: a.id,
     });
     await user.click(screen.getByRole("button", { name: "Done reordering" }));
     await user.click(screen.getByRole("button", { name: "Archive: Alpha" }));
     await waitFor(() =>
-      expect(server.called(`POST /lists/${a.id}/archive`)).toHaveLength(1),
+      expect(server.pushedOps("archive", a.id)).toHaveLength(1),
     );
   });
 

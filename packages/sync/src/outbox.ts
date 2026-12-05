@@ -54,7 +54,20 @@ export type OutboxOptions = {
   clock?: HybridClock;
   newId?: () => string;
   now?: () => number;
+  /**
+   * Runs `fn` while holding a lock shared by every context (tab/process) that
+   * uses the same storage. Mutating operations reload the persisted entries
+   * inside it, so two tabs never overwrite each other's changes. Without it
+   * only calls within this instance are serialized.
+   */
+  exclusive?: <T>(fn: () => Promise<T>) => Promise<T>;
+  /** Called after every persisted change (e.g. to tell other tabs). */
+  onPersist?: () => void;
+  /** Retryable rejections are turned into visible failures after this many attempts. */
+  maxAttempts?: number;
 };
+
+export const DEFAULT_MAX_ATTEMPTS = 8;
 
 function defaultNewId(): string {
   const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
@@ -71,6 +84,7 @@ export type PushTransport = (
 export class Outbox {
   private entries: OutboxEntry[] = [];
   private loaded = false;
+  private chain: Promise<unknown> = Promise.resolve();
   private flushing: Promise<FlushSummary> | undefined;
   readonly clock: HybridClock;
   private readonly newId: () => string;
@@ -89,13 +103,37 @@ export class Outbox {
     this.loaded = true;
   }
 
-  private persist(): Promise<void> {
-    return this.options.storage.save(this.entries);
+  private async persist(): Promise<void> {
+    await this.options.storage.save(this.entries);
+    this.options.onPersist?.();
+  }
+
+  /** Re-reads the persisted entries (another tab may have changed them). */
+  async reload(): Promise<void> {
+    this.entries = await this.options.storage.load();
+    this.loaded = true;
+  }
+
+  /** Serialized read-modify-write against the shared storage. */
+  private mutate<T>(fn: () => Promise<T> | T): Promise<T> {
+    const run = async (): Promise<T> => {
+      const locked = async (): Promise<T> => {
+        await this.reload();
+        return fn();
+      };
+      return this.options.exclusive ? this.options.exclusive(locked) : locked();
+    };
+    const result = this.chain.then(run, run);
+    this.chain = result.catch(() => undefined);
+    return result;
   }
 
   /** Persists a new mutation (FIFO order) and returns it. */
-  async enqueue(input: EnqueueInput): Promise<Mutation> {
-    await this.init();
+  enqueue(input: EnqueueInput): Promise<Mutation> {
+    return this.mutate(() => this.enqueueLocked(input));
+  }
+
+  private async enqueueLocked(input: EnqueueInput): Promise<Mutation> {
     const mutation: Mutation = {
       mutationId: this.newId(),
       deviceId: this.options.deviceId,
@@ -143,8 +181,14 @@ export class Outbox {
    * non-retryable rejections are kept visible, retryable ones stay pending
    * (they may depend on a mutation that arrives in a later batch).
    */
-  async applyResults(results: readonly MutationResult[]): Promise<void> {
-    await this.init();
+  applyResults(results: readonly MutationResult[]): Promise<void> {
+    return this.mutate(() => this.applyResultsLocked(results));
+  }
+
+  private async applyResultsLocked(
+    results: readonly MutationResult[],
+  ): Promise<void> {
+    const maxAttempts = this.options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     const byId = new Map(results.map((r) => [r.mutationId, r]));
     const next: OutboxEntry[] = [];
     for (const entry of this.entries) {
@@ -154,8 +198,21 @@ export class Outbox {
         continue;
       }
       if (result.status !== "rejected") continue;
-      if (result.retryable ?? isRetryable(result.code ?? "")) {
-        next.push({ ...entry, attempts: entry.attempts + 1 });
+      const attempts = entry.attempts + 1;
+      if (
+        (result.retryable ?? isRetryable(result.code ?? "")) &&
+        attempts < maxAttempts
+      ) {
+        next.push({ ...entry, attempts });
+      } else if (result.retryable ?? isRetryable(result.code ?? "")) {
+        // Never retry forever: surface it so the user can retry or dismiss.
+        next.push({
+          ...entry,
+          state: "rejected",
+          attempts,
+          code: "retries_exhausted",
+          message: result.message ?? result.code ?? "retries exhausted",
+        });
       } else {
         const rejected: OutboxEntry = {
           ...entry,
@@ -172,8 +229,11 @@ export class Outbox {
   }
 
   /** Requeues a rejected mutation under a fresh mutation id and clock tick. */
-  async retry(mutationId: string): Promise<Mutation | undefined> {
-    await this.init();
+  retry(mutationId: string): Promise<Mutation | undefined> {
+    return this.mutate(() => this.retryLocked(mutationId));
+  }
+
+  private async retryLocked(mutationId: string): Promise<Mutation | undefined> {
     const entry = this.entries.find(
       (e) => e.mutation.mutationId === mutationId,
     );
@@ -195,8 +255,11 @@ export class Outbox {
   }
 
   /** User-confirmed removal of a rejected mutation. */
-  async dismiss(mutationId: string): Promise<boolean> {
-    await this.init();
+  dismiss(mutationId: string): Promise<boolean> {
+    return this.mutate(() => this.dismissLocked(mutationId));
+  }
+
+  private async dismissLocked(mutationId: string): Promise<boolean> {
     const before = this.entries.length;
     this.entries = this.entries.filter(
       (e) => !(e.mutation.mutationId === mutationId && e.state === "rejected"),
@@ -221,7 +284,7 @@ export class Outbox {
     push: PushTransport,
     batchSize: number,
   ): Promise<FlushSummary> {
-    await this.init();
+    await this.reload(); // other tabs may have pushed or queued meanwhile
     const summary: FlushSummary = { sent: 0, accepted: 0, rejected: 0 };
     for (;;) {
       const batch = this.nextBatch(batchSize);
