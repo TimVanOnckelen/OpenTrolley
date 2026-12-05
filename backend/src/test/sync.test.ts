@@ -451,6 +451,50 @@ describe.skipIf(!TEST_DATABASE_URL)(
       expect(r.statusCode).toBe(401);
     });
 
+    it("clamps a far-future clock without letting it win forever or reorder itself", async () => {
+      const { itemId } = await seedItem();
+      const future = Date.now() + 10 * 86_400_000;
+      // Same far-future device edits the same field twice in one batch.
+      const results = await push(
+        editor,
+        mut(
+          "item",
+          itemId,
+          "update",
+          { name: "First" },
+          { clientTime: future },
+        ),
+        mut(
+          "item",
+          itemId,
+          "update",
+          { name: "Second" },
+          { clientTime: future + 1 },
+        ),
+      );
+      expect(results.map((r) => r.status)).toEqual(["accepted", "accepted"]);
+      expect(
+        json(await owner.call("GET", `/api/v1/items/${itemId}`)).name,
+      ).toBe("Second");
+      // Well after the clamp window, a correct clock wins again.
+      const row = await prisma.shoppingItem.findUniqueOrThrow({
+        where: { id: itemId },
+      });
+      const stamp = (row.fieldMeta as Record<string, { t: number }>).name!.t;
+      expect(stamp).toBeLessThan(Date.now() + 6 * 60_000);
+      const later = await push(
+        owner,
+        mut(
+          "item",
+          itemId,
+          "update",
+          { name: "Fixed" },
+          { deviceId: "dev-ok", clientTime: stamp + 1 },
+        ),
+      );
+      expect(later[0]!.status).toBe("accepted");
+    });
+
     it("merges concurrent edits of two devices to the same state in any order", async () => {
       // Two independent households of state, same mutations in opposite order.
       const run = async (reverse: boolean) => {

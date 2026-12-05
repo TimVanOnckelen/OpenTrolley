@@ -323,6 +323,9 @@ export async function registerWebSocket(app: FastifyInstance): Promise<void> {
         const head = await app.prisma.householdSeq.findUnique({
           where: { householdId: auth.membership!.householdId },
         });
+        // The peer may have left while we looked up the head: never register
+        // a socket whose close event has already fired.
+        if (socket.readyState !== socket.OPEN) return;
         conn = gateway.attach(socket, auth, head?.lastSeq ?? 0n);
         for (const text of buffered.splice(0))
           gateway.handleMessage(conn, text);

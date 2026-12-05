@@ -456,6 +456,7 @@ async function processOne(
   m: Mutation,
   resolver: CategoryResolver,
   now: number,
+  clamped: Map<string, number>,
 ): Promise<MutationResult> {
   if (!can(actor.role, ACTION_FOR[m.entity])) {
     return rejected(
@@ -467,10 +468,16 @@ async function processOne(
     );
   }
   const requestHash = hashMutation(m);
-  const stamp = {
-    t: Math.min(m.clientTime, now + MAX_FUTURE_SKEW_MS),
-    d: m.deviceId,
-  };
+  const cap = now + MAX_FUTURE_SKEW_MS;
+  let t = Math.min(m.clientTime, cap);
+  if (m.clientTime > cap) {
+    // A far-future device would otherwise stamp all its writes of this batch
+    // with the same time, and the later ones would lose against the earlier
+    // (equal stamps never overwrite). Keep them strictly increasing.
+    t = Math.max(t, (clamped.get(m.deviceId) ?? 0) + 1);
+    clamped.set(m.deviceId, t);
+  }
+  const stamp = { t, d: m.deviceId };
   const effective: Mutation = { ...m, clientTime: stamp.t };
 
   return mutate(prisma, actor.householdId, async (tx) => {
@@ -576,6 +583,7 @@ export async function pushMutations(
   const resolver = await categoryResolver(prisma, actor.householdId);
   const results: MutationResult[] = [];
   const now = Date.now();
+  const clamped = new Map<string, number>();
   for (const raw of rawMutations) {
     const checked = validateMutation(raw);
     if (!checked.ok) {
@@ -597,7 +605,7 @@ export async function pushMutations(
     }
     try {
       results.push(
-        await processOne(prisma, actor, checked.value, resolver, now),
+        await processOne(prisma, actor, checked.value, resolver, now, clamped),
       );
     } catch {
       // Unexpected failure: reported as retryable, nothing was recorded.
