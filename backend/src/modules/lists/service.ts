@@ -13,6 +13,7 @@ import {
   recordActivity,
   resolveRank,
   seqString,
+  stampedMeta,
 } from "../common/core.js";
 
 export const MAX_LISTS = 500;
@@ -98,13 +99,15 @@ export async function requireList(
 async function bump(
   tx: Parameters<Parameters<typeof mutate>[2]>[0],
   actor: Actor,
-  id: string,
+  list: ShoppingList,
+  groups: string[],
   data: Record<string, unknown>,
 ): Promise<ShoppingList> {
   return tx.shoppingList.update({
-    where: { id },
+    where: { id: list.id },
     data: {
       ...data,
+      fieldMeta: stampedMeta(list.fieldMeta, groups, list.version + 1),
       version: { increment: 1 },
       serverSeq: await nextSeq(tx, actor.householdId),
     },
@@ -168,7 +171,7 @@ export async function renameList(
     const list = await requireList(tx, actor.householdId, id);
     checkVersion(input.expectedVersion, list.version);
     if (list.name === input.name) return list;
-    const updated = await bump(tx, actor, id, { name: input.name });
+    const updated = await bump(tx, actor, list, ["name"], { name: input.name });
     await recordActivity(tx, actor, {
       action: "list.renamed",
       targetType: "list",
@@ -192,7 +195,7 @@ export async function moveList(
       (l) => !l.deletedAt && l.id !== id,
     );
     const rank = resolveRank(siblings, placement);
-    const updated = await bump(tx, actor, id, { rank });
+    const updated = await bump(tx, actor, list, ["rank"], { rank });
     await recordActivity(tx, actor, {
       action: "list.moved",
       targetType: "list",
@@ -208,15 +211,28 @@ type Transition = "archive" | "unarchive" | "delete" | "restore";
 
 const transitions: Record<
   Transition,
-  { action: string; data: () => Record<string, unknown> }
+  { action: string; group: string; data: () => Record<string, unknown> }
 > = {
   archive: {
     action: "list.archived",
+    group: "archive",
     data: () => ({ archivedAt: new Date() }),
   },
-  unarchive: { action: "list.unarchived", data: () => ({ archivedAt: null }) },
-  delete: { action: "list.deleted", data: () => ({ deletedAt: new Date() }) },
-  restore: { action: "list.restored", data: () => ({ deletedAt: null }) },
+  unarchive: {
+    action: "list.unarchived",
+    group: "archive",
+    data: () => ({ archivedAt: null }),
+  },
+  delete: {
+    action: "list.deleted",
+    group: "deleted",
+    data: () => ({ deletedAt: new Date() }),
+  },
+  restore: {
+    action: "list.restored",
+    group: "deleted",
+    data: () => ({ deletedAt: null }),
+  },
 };
 
 /** Archive/unarchive/delete/restore; repeating a transition is a no-op. */
@@ -237,7 +253,7 @@ export async function transitionList(
       (transition === "restore" && !list.deletedAt);
     if (already) return list;
     const spec = transitions[transition];
-    const updated = await bump(tx, actor, id, spec.data());
+    const updated = await bump(tx, actor, list, [spec.group], spec.data());
     await recordActivity(tx, actor, {
       action: spec.action,
       targetType: "list",

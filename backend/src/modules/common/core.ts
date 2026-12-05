@@ -1,9 +1,20 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import type { Prisma, PrismaClient, Role } from "@prisma/client";
-import { compareRanked, isValidRank, rankAtIndex } from "@opentrolley/sync";
+import {
+  type FieldMeta,
+  type Stamp,
+  compareRanked,
+  isValidRank,
+  parseFieldMeta,
+  rankAtIndex,
+  stampGroups,
+} from "@opentrolley/sync";
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
 
 import { AppError, errors } from "../../errors.js";
+import type { EventBus } from "../../events.js";
 
 export type Tx = Prisma.TransactionClient;
 export type Db = PrismaClient | Tx;
@@ -27,26 +38,83 @@ export function actorOf(request: FastifyRequest): Actor {
   };
 }
 
+const buses = new WeakMap<object, EventBus>();
+/** Wires a database client to the bus that receives its post-commit events. */
+export function registerEventBus(prisma: PrismaClient, bus: EventBus): void {
+  buses.set(prisma, bus);
+}
+
+/** Marks a pseudo-client that runs inside an outer transaction (see sync). */
+export const NESTED = Symbol("nestedTransaction");
+
 /**
  * Runs `fn` in a transaction that first takes the household's sequence row
  * lock. Every mutation therefore serializes per household (taking the lock
  * first also rules out lock-order deadlocks) and `serverSeq` order equals
- * commit order, which is what `changes since seq` needs.
+ * commit order, which is what `changes since seq` needs. After the commit a
+ * `sync.changed` event is emitted when the sequence advanced.
  */
 export async function mutate<T>(
   prisma: PrismaClient,
   householdId: string,
   fn: (tx: Tx) => Promise<T>,
 ): Promise<T> {
-  return prisma.$transaction(
+  let before = 0n;
+  let after = 0n;
+  const result = await prisma.$transaction(
     async (tx) => {
       await tx.$executeRaw`INSERT INTO household_seq ("householdId", "lastSeq") VALUES (${householdId}::uuid, 0) ON CONFLICT ("householdId") DO NOTHING`;
-      await tx.$queryRaw`SELECT "lastSeq" FROM household_seq WHERE "householdId" = ${householdId}::uuid FOR UPDATE`;
-      return fn(tx);
+      const rows = await tx.$queryRaw<
+        { lastSeq: bigint }[]
+      >`SELECT "lastSeq" FROM household_seq WHERE "householdId" = ${householdId}::uuid FOR UPDATE`;
+      before = rows[0]?.lastSeq ?? 0n;
+      const value = await fn(tx);
+      const head = await tx.$queryRaw<
+        { lastSeq: bigint }[]
+      >`SELECT "lastSeq" FROM household_seq WHERE "householdId" = ${householdId}::uuid`;
+      after = head[0]?.lastSeq ?? before;
+      return value;
     },
     { timeout: 20_000 },
   );
+  // The outer transaction of a nested call emits once it has committed.
+  if (after > before && !(NESTED in (prisma as object))) {
+    buses.get(prisma)?.emit("sync.changed", {
+      householdId,
+      serverSeq: after.toString(),
+    });
+  }
+  return result;
 }
+
+// --- field-group stamps (sync, packages/sync) ---------------------------------
+
+const stampContext = new AsyncLocalStorage<Stamp>();
+
+/** Runs `fn` so entity writes stamp their field groups with a client's HLC stamp. */
+export function withStamp<T>(stamp: Stamp, fn: () => Promise<T>): Promise<T> {
+  return stampContext.run(stamp, fn);
+}
+
+/**
+ * New `fieldMeta` for an entity that changed `groups` and now has `version`.
+ * Writes from REST (no sync stamp) are stamped with the server's wall clock.
+ */
+export function stampedMeta(
+  previous: unknown,
+  groups: readonly string[],
+  version: number,
+): Prisma.InputJsonObject {
+  const stamp = stampContext.getStore() ?? { t: Date.now(), d: "rest" };
+  return stampGroups(
+    parseFieldMeta(previous),
+    groups,
+    stamp,
+    version,
+  ) as unknown as Prisma.InputJsonObject;
+}
+
+export type { FieldMeta };
 
 /** Allocates the next household-wide server sequence number. */
 export async function nextSeq(tx: Tx, householdId: string): Promise<bigint> {

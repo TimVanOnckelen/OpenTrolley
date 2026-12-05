@@ -127,8 +127,12 @@ model Session {
 
 /// One row per household; `lastSeq` is the last assigned serverSeq.
 model HouseholdSeq {
-  householdId String @id @db.Uuid
-  lastSeq     BigInt @default(0)
+  householdId      String @id @db.Uuid
+  lastSeq          BigInt @default(0)
+  /// Highest serverSeq of any tombstone that retention cleanup has purged.
+  /// A pull cursor below this may have missed deletions, so the server answers
+  /// `410 resync_required` (SYNC-13). Retention (#13) must bump it when purging.
+  purgedThroughSeq BigInt @default(0)
 
   @@map("household_seq")
 }
@@ -145,6 +149,8 @@ model ShoppingList {
   updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
   version        Int                 @default(1)
   serverSeq      BigInt
+  /// Per field-group last-write stamps ({group: {t, d, v}}), see packages/sync.
+  fieldMeta      Json                @default("{}")
   items          ShoppingItem[]
   categoryOrders ListCategoryOrder[]
 
@@ -218,6 +224,8 @@ model ShoppingItem {
   deletedAt     DateTime?    @db.Timestamptz(3)
   version       Int          @default(1)
   serverSeq     BigInt
+  /// Per field-group last-write stamps ({group: {t, d, v}}), see packages/sync.
+  fieldMeta     Json         @default("{}")
   list          ShoppingList @relation(fields: [listId], references: [id], onDelete: Cascade)
 
   @@index([householdId, listId, deletedAt])
@@ -278,6 +286,29 @@ model ActivityEvent {
   @@unique([householdId, serverSeq])
   @@index([householdId, listId, serverSeq])
   @@map("activity_events")
+}
+
+/// Idempotency record of one pushed sync mutation (SYNC-04). The stored
+/// `result` is replayed verbatim when the same mutationId arrives again.
+/// Retention may delete rows older than the longest supported offline period.
+model SyncMutation {
+  householdId String   @db.Uuid
+  mutationId  String   @db.Uuid
+  deviceId    String
+  userId      String   @db.Uuid
+  entity      String
+  entityId    String   @db.Uuid
+  op          String
+  /// SHA-256 of the canonical mutation; detects mutationId reuse with other content.
+  requestHash String
+  status      String
+  code        String?
+  result      Json
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([householdId, mutationId])
+  @@index([householdId, createdAt])
+  @@map("sync_mutations")
 }
 
 // ---------------------------------------------------------------------------

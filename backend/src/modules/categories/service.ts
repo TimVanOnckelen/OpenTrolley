@@ -16,6 +16,7 @@ import {
   recordActivity,
   resolveRank,
   seqString,
+  stampedMeta,
 } from "../common/core.js";
 
 export type Locale = "en" | "nl";
@@ -299,13 +300,18 @@ export async function deleteCategory(
     });
     const items = await tx.shoppingItem.findMany({
       where: { householdId: actor.householdId, categoryId: id },
-      select: { id: true },
+      select: { id: true, version: true, fieldMeta: true },
     });
     for (const item of items) {
       await tx.shoppingItem.update({
         where: { id: item.id },
         data: {
           categoryId: other.id,
+          fieldMeta: stampedMeta(
+            item.fieldMeta,
+            ["category"],
+            item.version + 1,
+          ),
           version: { increment: 1 },
           serverSeq: await nextSeq(tx, actor.householdId),
         },

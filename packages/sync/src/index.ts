@@ -10,3 +10,7 @@ export {
   isValidRank,
   rankAtIndex,
 } from "./rank.js";
+export * from "./clock.js";
+export * from "./protocol.js";
+export * from "./merge.js";
+export * from "./outbox.js";

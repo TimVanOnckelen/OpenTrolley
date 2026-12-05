@@ -187,3 +187,6 @@ export async function listRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 }
+
+/** Request schemas, shared with the sync push so validation is identical to REST. */
+export const listSchemas = { create: createBody, rename: renameBody };

@@ -5,7 +5,7 @@ import {
   normalizeText,
   parseQuickAdd,
 } from "@opentrolley/catalog";
-import { compareRank, compareRanked } from "@opentrolley/sync";
+import { compareRank, compareRanked, itemGroupOf } from "@opentrolley/sync";
 import { Prisma } from "@prisma/client";
 import type { PrismaClient, ShoppingItem } from "@prisma/client";
 
@@ -23,6 +23,7 @@ import {
   recordActivity,
   resolveRank,
   seqString,
+  stampedMeta,
 } from "../common/core.js";
 import {
   type CategoryResolver,
@@ -315,6 +316,11 @@ export async function createItem(
           quantity: total,
           unit: existing.unit ?? unit,
           note,
+          fieldMeta: stampedMeta(
+            existing.fieldMeta,
+            note === existing.note ? ["quantity"] : ["quantity", "note"],
+            existing.version + 1,
+          ),
           version: { increment: 1 },
           serverSeq: await nextSeq(tx, actor.householdId),
         },
@@ -429,10 +435,14 @@ export async function updateItem(
     }
     if (fields.length === 0) return item;
 
+    const groups = [
+      ...new Set(fields.map((f) => itemGroupOf(f)).filter((g) => !!g)),
+    ] as string[];
     const updated = await tx.shoppingItem.update({
       where: { id },
       data: {
         ...data,
+        fieldMeta: stampedMeta(item.fieldMeta, groups, item.version + 1),
         version: { increment: 1 },
         serverSeq: await nextSeq(tx, actor.householdId),
       },
@@ -479,6 +489,7 @@ export async function moveItem(
       where: { id },
       data: {
         rank,
+        fieldMeta: stampedMeta(item.fieldMeta, ["rank"], item.version + 1),
         version: { increment: 1 },
         serverSeq: await nextSeq(tx, actor.householdId),
       },
@@ -540,6 +551,15 @@ export async function transitionItem(
       where: { id },
       data: {
         ...data,
+        fieldMeta: stampedMeta(
+          item.fieldMeta,
+          [
+            transition === "check" || transition === "uncheck"
+              ? "check"
+              : "deleted",
+          ],
+          item.version + 1,
+        ),
         version: { increment: 1 },
         serverSeq: await nextSeq(tx, actor.householdId),
       },
@@ -579,6 +599,7 @@ export async function clearCompleted(
         where: { id: item.id },
         data: {
           deletedAt: now,
+          fieldMeta: stampedMeta(item.fieldMeta, ["deleted"], item.version + 1),
           version: { increment: 1 },
           serverSeq: await nextSeq(tx, actor.householdId),
         },

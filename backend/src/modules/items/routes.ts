@@ -307,3 +307,6 @@ export async function itemRoutes(app: FastifyInstance): Promise<void> {
     return { cleared: count };
   });
 }
+
+/** Request schemas, shared with the sync push so validation is identical to REST. */
+export const itemSchemas = { create: createBody, patch: patchBody };

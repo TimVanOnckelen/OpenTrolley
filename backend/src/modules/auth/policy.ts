@@ -12,6 +12,10 @@ export const actionPolicy = {
   "household.read": "viewer",
   "activity.read": "viewer",
   "list.read": "viewer",
+  // Pulling is read-only; pushing is open to every member because each
+  // mutation is authorized individually (viewers get per-mutation rejections).
+  "sync.read": "viewer",
+  "sync.push": "viewer",
   "category.read": "viewer",
   "favorite.write": "viewer",
   "profile.manage": "viewer",
