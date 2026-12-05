@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import { parseInput } from "../../http.js";
-import { requireRole } from "../auth/guards.js";
+import { requireAction } from "../auth/guards.js";
 import {
   actorOf,
   idParams,
@@ -46,8 +46,8 @@ const localeQuery = z.object({
 });
 
 export async function listRoutes(app: FastifyInstance): Promise<void> {
-  const viewer = { preHandler: requireRole("viewer") };
-  const editor = { preHandler: requireRole("editor") };
+  const viewer = { preHandler: requireAction("list.read") };
+  const editor = { preHandler: requireAction("list.write") };
 
   app.get("/api/v1/lists", viewer, async (request) => {
     const actor = actorOf(request);

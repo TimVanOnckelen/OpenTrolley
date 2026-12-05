@@ -12,6 +12,8 @@ export const actionPolicy = {
   "household.read": "viewer",
   "activity.read": "viewer",
   "list.read": "viewer",
+  "category.read": "viewer",
+  "favorite.write": "viewer",
   "profile.manage": "viewer",
   "session.manage-own": "viewer",
   // Editors and up
@@ -19,6 +21,7 @@ export const actionPolicy = {
   "item.write": "editor",
   // Admins and up
   "category.manage": "admin",
+  "recents.clear": "admin",
   "invitation.manage": "admin",
   "member.manage": "admin",
   "recovery.manage": "admin",
