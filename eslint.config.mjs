@@ -10,6 +10,7 @@ export default tseslint.config(
       "**/node_modules/**",
       ".claude/**",
       "packages/api-client/src/generated/**",
+      "mobile/.expo/**",
       "packages/design-tokens/css/**",
     ],
   },
@@ -20,6 +21,15 @@ export default tseslint.config(
     languageOptions: {
       globals: globals.node,
     },
+  },
+  {
+    // Expo/Metro tooling config files are CommonJS by convention.
+    files: ["mobile/*.config.js"],
+    languageOptions: {
+      globals: globals.node,
+      sourceType: "commonjs",
+    },
+    rules: { "@typescript-eslint/no-require-imports": "off" },
   },
   {
     // Browser React code (TSX is parsed by typescript-eslint; JSX needs no extra parser option).
