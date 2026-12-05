@@ -60,6 +60,22 @@ npm run db:test:down  # stop it, keeping data
 
 Use `npm run db:dev:reset` or `npm run db:test:reset` to also delete the database volume.
 
+The development database lives in `docker-compose.dev.yml`; the root `docker-compose.yml` is the production stack.
+
+Backend integration tests run against real PostgreSQL and are skipped when `TEST_DATABASE_URL` is unset:
+
+```sh
+TEST_DATABASE_URL=postgresql://opentrolley:opentrolley@localhost:5433/opentrolley_test npm test -w @opentrolley/backend
+```
+
+### Run the production stack
+
+```sh
+docker compose up --build   # app + PostgreSQL on http://127.0.0.1:3000
+```
+
+See [docs/deployment.md](docs/deployment.md) for configuration, HTTPS/Caddy and trusted-proxy guidance.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for commit conventions and the full command list.
 
 ## License

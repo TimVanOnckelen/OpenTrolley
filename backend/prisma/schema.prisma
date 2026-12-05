@@ -1,0 +1,531 @@
+// OpenTrolley database schema. Later issues extend this file with lists,
+// items, invitations, sync events and so on; every household-owned table must
+// carry a householdId so queries stay household-scoped (SPEC 7.3).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  owner
+  admin
+  editor
+  viewer
+}
+
+enum SessionKind {
+  web
+  mobile
+}
+
+/// Singleton row (id = 1, enforced by a CHECK constraint in the migration).
+/// Inserting it is the atomic "claim" of a fresh server during first-run setup.
+model ServerState {
+  id               Int      @id @default(1)
+  setupCompletedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@map("server_state")
+}
+
+model Household {
+  id             String          @id @default(uuid()) @db.Uuid
+  name           String
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(3)
+  memberships    Membership[]
+  invitations    Invitation[]
+  recoveryGrants RecoveryGrant[]
+
+  @@map("households")
+}
+
+model User {
+  id                     String                  @id @default(uuid()) @db.Uuid
+  /// Lower-cased, trimmed email; the unique sign-in identifier.
+  email                  String                  @unique
+  displayName            String
+  /// Argon2id PHC string. Null for accounts that only use an external identity.
+  passwordHash           String?
+  /// Set when an administrator disables the account (history is preserved).
+  disabledAt             DateTime?               @db.Timestamptz(3)
+  createdAt              DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime                @updatedAt @db.Timestamptz(3)
+  memberships            Membership[]
+  sessions               Session[]
+  externalIdentities     ExternalIdentity[]
+  createdInvitations     Invitation[]            @relation("InvitationCreator")
+  recoveryGrants         RecoveryGrant[]         @relation("RecoveryTarget")
+  issuedRecoveryGrants   RecoveryGrant[]         @relation("RecoveryIssuer")
+  oidcLoginStates        OidcLoginState[]
+  notificationPreference NotificationPreference?
+  webPushSubscriptions   WebPushSubscription[]
+  expoRegistrations      ExpoPushRegistration[]
+
+  @@map("users")
+}
+
+model Membership {
+  id          String    @id @default(uuid()) @db.Uuid
+  householdId String    @db.Uuid
+  userId      String    @db.Uuid
+  role        Role
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([householdId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+/// A signed-in device/browser. Only SHA-256 hashes of tokens are stored.
+/// Web sessions use `tokenHash` as the cookie token. Mobile sessions use it as
+/// the short-lived access token and additionally hold a rotating refresh token.
+model Session {
+  id                       String                 @id @default(uuid()) @db.Uuid
+  userId                   String                 @db.Uuid
+  kind                     SessionKind
+  tokenHash                String                 @unique
+  /// Access-token expiry (mobile) or absolute session expiry (web).
+  expiresAt                DateTime               @db.Timestamptz(3)
+  refreshTokenHash         String?                @unique
+  refreshExpiresAt         DateTime?              @db.Timestamptz(3)
+  /// Hash of the previously rotated refresh token, kept for reuse detection.
+  previousRefreshTokenHash String?                @unique
+  deviceName               String?
+  userAgent                String?
+  ipAddress                String?
+  createdAt                DateTime               @default(now()) @db.Timestamptz(3)
+  lastUsedAt               DateTime               @default(now()) @db.Timestamptz(3)
+  revokedAt                DateTime?              @db.Timestamptz(3)
+  revokedReason            String?
+  user                     User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  webPushSubscriptions     WebPushSubscription[]
+  expoRegistrations        ExpoPushRegistration[]
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+// ---------------------------------------------------------------------------
+// Lists, items, categories, favorites, recents and activity (#7, #9, #11, #12).
+//
+// Conventions for every mutable entity (groundwork for sync, #14):
+//   - `id` is a client-generatable UUID.
+//   - `version` increments on every change; `updatedAt` is informational only.
+//   - `serverSeq` is a household-wide monotonic sequence (see HouseholdSeq),
+//     assigned on every change, so a client can ask for "changes since seq".
+//   - `deletedAt` is the tombstone; rows are only purged by retention cleanup.
+//   - `rank` is a fractional-index string (packages/sync). Ordering is always
+//     (rank, id) compared as plain code units in application code, never by a
+//     database collation.
+// householdId / user columns are plain UUIDs without foreign keys on purpose:
+// history must survive member removal, and household scoping is enforced in
+// every query.
+// ---------------------------------------------------------------------------
+
+/// One row per household; `lastSeq` is the last assigned serverSeq.
+model HouseholdSeq {
+  householdId      String @id @db.Uuid
+  lastSeq          BigInt @default(0)
+  /// Highest serverSeq of any tombstone that retention cleanup has purged.
+  /// A pull cursor below this may have missed deletions, so the server answers
+  /// `410 resync_required` (SYNC-13). Retention (#13) must bump it when purging.
+  purgedThroughSeq BigInt @default(0)
+
+  @@map("household_seq")
+}
+
+model ShoppingList {
+  id             String              @id @default(uuid()) @db.Uuid
+  householdId    String              @db.Uuid
+  name           String
+  rank           String
+  archivedAt     DateTime?           @db.Timestamptz(3)
+  deletedAt      DateTime?           @db.Timestamptz(3)
+  createdBy      String?             @db.Uuid
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+  version        Int                 @default(1)
+  serverSeq      BigInt
+  /// Per field-group last-write stamps ({group: {t, d, v}}), see packages/sync.
+  fieldMeta      Json                @default("{}")
+  items          ShoppingItem[]
+  categoryOrders ListCategoryOrder[]
+
+  @@index([householdId, deletedAt])
+  @@index([householdId, serverSeq])
+  @@map("shopping_lists")
+}
+
+/// Household category. `catalogKey` is set for categories seeded from the
+/// catalog; custom categories have none. `label` overrides the localized
+/// catalog label (required for custom categories).
+model Category {
+  id          String              @id @default(uuid()) @db.Uuid
+  householdId String              @db.Uuid
+  catalogKey  String?
+  label       String?
+  iconKey     String
+  hidden      Boolean             @default(false)
+  rank        String
+  deletedAt   DateTime?           @db.Timestamptz(3)
+  createdAt   DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime            @updatedAt @db.Timestamptz(3)
+  version     Int                 @default(1)
+  serverSeq   BigInt
+  listOrders  ListCategoryOrder[]
+
+  @@unique([householdId, catalogKey])
+  @@index([householdId, serverSeq])
+  @@map("categories")
+}
+
+/// Per-list override of the default category rank.
+model ListCategoryOrder {
+  listId      String       @db.Uuid
+  categoryId  String       @db.Uuid
+  householdId String       @db.Uuid
+  rank        String
+  version     Int          @default(1)
+  serverSeq   BigInt
+  /// Tombstone: the override was reset to the household default.
+  deletedAt   DateTime?    @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
+  list        ShoppingList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  category    Category     @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([listId, categoryId])
+  @@index([householdId, serverSeq])
+  @@map("list_category_orders")
+}
+
+model ShoppingItem {
+  id            String       @id @default(uuid()) @db.Uuid
+  householdId   String       @db.Uuid
+  listId        String       @db.Uuid
+  name          String
+  catalogId     String?
+  originalText  String?
+  iconKey       String?
+  quantity      Decimal?     @db.Decimal(18, 6)
+  unit          String?
+  note          String?
+  categoryId    String?      @db.Uuid
+  rank          String
+  checkedAt     DateTime?    @db.Timestamptz(3)
+  checkedBy     String?      @db.Uuid
+  checkedByName String?
+  createdBy     String?      @db.Uuid
+  createdByName String?
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
+  deletedAt     DateTime?    @db.Timestamptz(3)
+  version       Int          @default(1)
+  serverSeq     BigInt
+  /// Per field-group last-write stamps ({group: {t, d, v}}), see packages/sync.
+  fieldMeta     Json         @default("{}")
+  list          ShoppingList @relation(fields: [listId], references: [id], onDelete: Cascade)
+
+  @@index([householdId, listId, deletedAt])
+  @@index([householdId, serverSeq])
+  @@map("shopping_items")
+}
+
+/// Personal favorite. `key` is `c:<catalogId>` or `n:<normalized name>`.
+model Favorite {
+  id          String   @id @default(uuid()) @db.Uuid
+  householdId String   @db.Uuid
+  userId      String   @db.Uuid
+  key         String
+  catalogId   String?
+  name        String
+  unit        String?
+  categoryId  String?  @db.Uuid
+  iconKey     String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([userId, key])
+  @@index([householdId])
+  @@map("favorites")
+}
+
+/// Household-wide learned frequency. Never stores notes.
+model RecentItem {
+  id          String   @id @default(uuid()) @db.Uuid
+  householdId String   @db.Uuid
+  key         String
+  catalogId   String?
+  name        String
+  unit        String?
+  categoryId  String?  @db.Uuid
+  iconKey     String?
+  useCount    Int      @default(1)
+  lastUsedAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([householdId, key])
+  @@map("recent_items")
+}
+
+/// Append-only history. `actorName` is a snapshot so attribution survives
+/// removal of the member. `summary` never contains notes.
+model ActivityEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  householdId String   @db.Uuid
+  serverSeq   BigInt
+  actorId     String?  @db.Uuid
+  actorName   String
+  action      String
+  targetType  String
+  targetId    String   @db.Uuid
+  listId      String?  @db.Uuid
+  summary     Json
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([householdId, serverSeq])
+  @@index([householdId, listId, serverSeq])
+  @@map("activity_events")
+}
+
+/// Idempotency record of one pushed sync mutation (SYNC-04). The stored
+/// `result` is replayed verbatim when the same mutationId arrives again.
+/// Retention may delete rows older than the longest supported offline period.
+model SyncMutation {
+  householdId String   @db.Uuid
+  mutationId  String   @db.Uuid
+  deviceId    String
+  userId      String   @db.Uuid
+  entity      String
+  entityId    String   @db.Uuid
+  op          String
+  /// SHA-256 of the canonical mutation; detects mutationId reuse with other content.
+  requestHash String
+  status      String
+  code        String?
+  result      Json
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([householdId, mutationId])
+  @@index([householdId, createdAt])
+  @@map("sync_mutations")
+}
+
+// ---------------------------------------------------------------------------
+// Invitations, external identities and recovery (OT-005 / OT-006)
+// ---------------------------------------------------------------------------
+
+/// A shareable invitation link. Only the SHA-256 hash of the token is stored.
+model Invitation {
+  id          String    @id @default(uuid()) @db.Uuid
+  householdId String    @db.Uuid
+  createdById String?   @db.Uuid
+  tokenHash   String    @unique
+  /// Role granted on redemption. Never `owner` (enforced in the service).
+  role        Role
+  label       String?
+  maxUses     Int
+  useCount    Int       @default(0)
+  expiresAt   DateTime  @db.Timestamptz(3)
+  revokedAt   DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  createdBy   User?     @relation("InvitationCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([householdId])
+  @@map("invitations")
+}
+
+/// An OIDC identity (issuer + subject) linked to exactly one local user.
+model ExternalIdentity {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  issuer    String
+  subject   String
+  /// Email claim seen at link time; informational only, never used for matching.
+  email     String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([issuer, subject])
+  @@index([userId])
+  @@map("external_identities")
+}
+
+/// Single-use, expiring administrator-issued password recovery grant.
+model RecoveryGrant {
+  id          String    @id @default(uuid()) @db.Uuid
+  householdId String    @db.Uuid
+  userId      String    @db.Uuid
+  createdById String?   @db.Uuid
+  tokenHash   String    @unique
+  expiresAt   DateTime  @db.Timestamptz(3)
+  usedAt      DateTime? @db.Timestamptz(3)
+  revokedAt   DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  user        User      @relation("RecoveryTarget", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy   User?     @relation("RecoveryIssuer", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([householdId])
+  @@index([userId])
+  @@map("recovery_grants")
+}
+
+/// Short-lived server-side state of an in-flight OIDC authorization request.
+/// Only the hash of `state` is stored; the row is deleted when consumed.
+model OidcLoginState {
+  id              String   @id @default(uuid()) @db.Uuid
+  stateHash       String   @unique
+  nonce           String
+  codeVerifier    String
+  /// "login" (sign in / invite-gated provisioning) or "link" (authenticated linking).
+  purpose         String
+  inviteTokenHash String?
+  userId          String?  @db.Uuid
+  expiresAt       DateTime @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  user            User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("oidc_login_states")
+}
+
+// ---------------------------------------------------------------------------
+// Runtime settings and scheduled jobs (OT-013)
+// ---------------------------------------------------------------------------
+
+/// Runtime-editable deployment settings. Environment variables override (and
+/// lock) rows here; secret values are never returned by the API.
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  updatedBy String?  @db.Uuid
+
+  @@map("settings")
+}
+
+/// One execution of a scheduled/manual maintenance job.
+model JobRun {
+  id         String    @id @default(uuid()) @db.Uuid
+  name       String
+  /// "schedule" or "manual".
+  trigger    String
+  /// "running", "success" or "failed".
+  status     String
+  startedAt  DateTime  @default(now()) @db.Timestamptz(3)
+  finishedAt DateTime? @db.Timestamptz(3)
+  counts     Json      @default("{}")
+  error      String?
+
+  @@index([name, startedAt])
+  @@map("job_runs")
+}
+
+// ---------------------------------------------------------------------------
+// Notifications and push (OT-021, OT-022)
+// ---------------------------------------------------------------------------
+
+/// One row per user (created on first write). Absent row = defaults (all on).
+model NotificationPreference {
+  userId       String   @id @db.Uuid
+  /// Global switch; false silences every channel for this user.
+  enabled      Boolean  @default(true)
+  /// Per event type overrides, e.g. {"item_added": false}. Missing = enabled.
+  events       Json     @default("{}")
+  /// Include item names in push bodies (default: counts only).
+  includeNames Boolean  @default(false)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+/// Web Push subscription of one browser session. Bound to the creating session
+/// so revoking the session (or disabling the user) removes it (AUTH-10).
+model WebPushSubscription {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @db.Uuid
+  sessionId     String    @db.Uuid
+  /// Capability URL of the push service; treated as a secret, never logged.
+  endpoint      String    @unique
+  p256dh        String
+  auth          String
+  userAgent     String?
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  lastSuccessAt DateTime? @db.Timestamptz(3)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session       Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sessionId])
+  @@map("web_push_subscriptions")
+}
+
+/// Expo push token of one device for this server (each server profile is its
+/// own database, so tokens are naturally per profile; NOTIFY-06).
+model ExpoPushRegistration {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  sessionId String   @db.Uuid
+  deviceId  String
+  token     String   @unique
+  platform  String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceId])
+  @@index([sessionId])
+  @@map("expo_push_registrations")
+}
+
+/// Outbox + debounce buffer: one pending row per (user, list) collapses all
+/// related changes inside the window into a single notification.
+model NotificationDelivery {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  householdId String    @db.Uuid
+  listId      String?   @db.Uuid
+  listName    String
+  /// "pending" | "sending" | "sent" | "failed" | "skipped"
+  status      String    @default("pending")
+  /// Counts per event type plus a few item names (only when the user opted in).
+  summary     Json      @default("{}")
+  attempts    Int       @default(0)
+  dueAt       DateTime  @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  sentAt      DateTime? @db.Timestamptz(3)
+  lastError   String?
+
+  @@index([status, dueAt])
+  @@index([userId, listId, status])
+  @@map("notification_deliveries")
+}
+
+/// Per-household position in the activity log up to which notifications were
+/// derived, so restarts neither lose nor repeat events.
+model NotificationCursor {
+  householdId String   @id @db.Uuid
+  lastSeq     BigInt
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@map("notification_cursors")
+}
+
+/// Expo push tickets awaiting their receipt (NOTIFY-07).
+model ExpoPushTicket {
+  ticketId       String   @id
+  registrationId String   @db.Uuid
+  checkAfter     DateTime @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([checkAfter])
+  @@map("expo_push_tickets")
+}

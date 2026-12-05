@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "OpenTrolley",
+    "slug": "opentrolley",
+    "scheme": "opentrolley",
+    "version": "0.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "bundleIdentifier": "org.opentrolley.app",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "org.opentrolley.app"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "OpenTrolley uses the camera only to scan a server setup QR code.",
+          "recordAudioAndroid": false
+        }
+      ]
+    ],
+    "experiments": { "typedRoutes": false }
+  }
+}

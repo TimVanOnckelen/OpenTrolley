@@ -1,14 +1,20 @@
-name: opentrolley-dev
+# Production stack: OpenTrolley (API + PWA + /admin) and PostgreSQL.
+#
+#   docker compose up --build        # works with the documented defaults
+#
+# For a real deployment copy .env.example to .env (or run deploy/generate-env.sh)
+# to set a random database password and your public URL. See docs/deployment.md.
+name: opentrolley
 
 services:
   db:
     image: postgres:17-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: opentrolley
-      POSTGRES_PASSWORD: opentrolley
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opentrolley}
       POSTGRES_DB: opentrolley
-    ports:
-      - "127.0.0.1:5432:5432"
+    # The database is only reachable from the app over the private compose network.
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
@@ -16,6 +22,47 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    stop_grace_period: 30s
 
+  app:
+    build:
+      context: .
+    image: ${OPENTROLLEY_IMAGE:-opentrolley:local}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://opentrolley:${POSTGRES_PASSWORD:-opentrolley}@db:5432/opentrolley
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Optional Prometheus endpoint (docs/operations.md). Off unless enabled.
+      METRICS_ENABLED: ${METRICS_ENABLED:-false}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      # Optional: generated into /data/secrets.json on first start when unset.
+      SESSION_SECRET: ${SESSION_SECRET:-}
+    ports:
+      # Loopback only by default; put a TLS reverse proxy in front (docs/deployment.md).
+      - "${OPENTROLLEY_BIND:-127.0.0.1}:${OPENTROLLEY_PORT:-3000}:3000"
+    volumes:
+      - app-data:/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    stop_grace_period: 30s
+
+# Named volumes are never removed by `docker compose down`; only an explicit
+# `docker compose down --volumes` deletes data.
 volumes:
   db-data:
+  app-data:

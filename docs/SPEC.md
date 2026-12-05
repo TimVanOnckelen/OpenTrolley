@@ -130,17 +130,17 @@ Requirement identifiers are stable and should be referenced by implementation is
 - **MEM-07:** The final owner cannot leave, be demoted, or be disabled without first transferring ownership.
 - **MEM-08:** Removing a member preserves historical actor names/snapshots while preventing further access.
 
-| Capability | Owner | Admin | Editor | Viewer |
-| --- | :---: | :---: | :---: | :---: |
-| View household lists and activity | Yes | Yes | Yes | Yes |
-| Create, rename, and archive lists | Yes | Yes | Yes | No |
-| Add, edit, reorder, check, and restore items | Yes | Yes | Yes | No |
-| Manage own favorites, notifications, and sessions | Yes | Yes | Yes | Yes |
-| Manage household category defaults | Yes | Yes | No | No |
-| Create/revoke invitations and manage non-owner members | Yes | Yes | No | No |
-| Configure OIDC, push, and retention | Yes | Yes | No | No |
-| Export full backup | Yes | No | No | No |
-| Restore a fresh server or transfer ownership | Yes | No | No | No |
+| Capability                                             | Owner | Admin | Editor | Viewer |
+| ------------------------------------------------------ | :---: | :---: | :----: | :----: |
+| View household lists and activity                      |  Yes  |  Yes  |  Yes   |  Yes   |
+| Create, rename, and archive lists                      |  Yes  |  Yes  |  Yes   |   No   |
+| Add, edit, reorder, check, and restore items           |  Yes  |  Yes  |  Yes   |   No   |
+| Manage own favorites, notifications, and sessions      |  Yes  |  Yes  |  Yes   |  Yes   |
+| Manage household category defaults                     |  Yes  |  Yes  |   No   |   No   |
+| Create/revoke invitations and manage non-owner members |  Yes  |  Yes  |   No   |   No   |
+| Configure OIDC, push, and retention                    |  Yes  |  Yes  |   No   |   No   |
+| Export full backup                                     |  Yes  |  No   |   No   |   No   |
+| Restore a fresh server or transfer ownership           |  Yes  |  No   |   No   |   No   |
 
 ### 5.4 Lists
 
