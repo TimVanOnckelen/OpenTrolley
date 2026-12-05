@@ -174,6 +174,7 @@ export async function refreshMobileSession(
       where: { id: reused.id, revokedAt: null },
       data: { revokedAt: now, revokedReason: "refresh_token_reuse" },
     });
+    await removePushRegistrations(app.prisma, { sessionId: reused.id });
     app.events.emit("access.changed", {
       userId: reused.userId,
       sessionId: reused.id,

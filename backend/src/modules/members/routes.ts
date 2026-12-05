@@ -1,3 +1,4 @@
+import { removePushRegistrations } from "../notifications/registrations.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
@@ -133,6 +134,10 @@ export async function memberRoutes(app: FastifyInstance): Promise<void> {
           data: { revokedAt: new Date(), revokedReason: "password_changed" },
         }),
       ]);
+      await removePushRegistrations(app.prisma, {
+        userId: user.id,
+        exceptSessionId: session.id,
+      });
       app.events.emit("access.changed", { userId: user.id });
       return reply.code(204).send();
     },

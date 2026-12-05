@@ -15,6 +15,7 @@ import {
   type NotificationEventType,
   type PushPayload,
 } from "./payload.js";
+import { isAllowedPushEndpoint } from "./endpoint.js";
 import { resolvePreferences } from "./preferences.js";
 import { defaultProviders, type PushProviders } from "./providers.js";
 import { resolveVapid } from "./vapid.js";
@@ -40,6 +41,20 @@ export function topicFor(listId: string | null): string {
 function errorStatus(error: unknown): number | undefined {
   const status = (error as { statusCode?: unknown })?.statusCode;
   return typeof status === "number" ? status : undefined;
+}
+
+type SessionLiveness = {
+  kind: string;
+  revokedAt: Date | null;
+  expiresAt: Date;
+  refreshExpiresAt: Date | null;
+};
+
+function sessionIsLive(session: SessionLiveness, now: Date): boolean {
+  if (session.revokedAt) return false;
+  return session.kind === "mobile"
+    ? !!session.refreshExpiresAt && session.refreshExpiresAt > now
+    : session.expiresAt > now;
 }
 
 type Row = Prisma.NotificationDeliveryGetPayload<object>;
@@ -241,14 +256,16 @@ export class NotificationService {
     if (pending) {
       const summary = pending.summary as unknown as DeliverySummary;
       addToSummary(summary, input.type, input.name);
-      await this.prisma.notificationDelivery.update({
-        where: { id: pending.id },
+      // Only while still pending: a worker may have claimed it meanwhile, in
+      // which case this event opens a new delivery instead of being lost.
+      const updated = await this.prisma.notificationDelivery.updateMany({
+        where: { id: pending.id, status: "pending" },
         data: {
           summary: summary as unknown as Prisma.InputJsonObject,
           ...(input.listName ? { listName: input.listName } : {}),
         },
       });
-      return;
+      if (updated.count === 1) return;
     }
     const summary: DeliverySummary = { counts: {} };
     addToSummary(summary, input.type, input.name);
@@ -312,7 +329,13 @@ export class NotificationService {
       for (const row of due) {
         const claimed = await this.prisma.notificationDelivery.updateMany({
           where: { id: row.id, status: "pending" },
-          data: { status: "sending", attempts: { increment: 1 } },
+          // dueAt doubles as the claim time: a row is only "stale" when its
+          // claimer has been silent for STALE_SENDING_MS (crash recovery).
+          data: {
+            status: "sending",
+            attempts: { increment: 1 },
+            dueAt: now,
+          },
         });
         if (claimed.count !== 1) continue;
         processed++;
@@ -336,21 +359,30 @@ export class NotificationService {
       where: { id: row.userId },
       include: {
         notificationPreference: true,
-        webPushSubscriptions: true,
-        expoRegistrations: true,
+        webPushSubscriptions: { include: { session: true } },
+        expoRegistrations: { include: { session: true } },
+        memberships: { where: { householdId: row.householdId }, take: 1 },
       },
     });
     const prefs = resolvePreferences(user?.notificationPreference ?? null);
-    if (!user || user.disabledAt || !prefs.enabled) {
+    // Removed members and disabled users get nothing, even for queued rows.
+    if (
+      !user ||
+      user.disabledAt ||
+      !prefs.enabled ||
+      user.memberships.length === 0
+    ) {
       await this.mark(row.id, "skipped");
       return;
     }
     const retry = summary.retryTargets ? new Set(summary.retryTargets) : null;
+    const live = (s: { session: SessionLiveness }) =>
+      sessionIsLive(s.session, now);
     const web = user.webPushSubscriptions.filter(
-      (s) => !retry || retry.has(s.id),
+      (s) => live(s) && (!retry || retry.has(s.id)),
     );
     const expo = user.expoRegistrations.filter(
-      (s) => !retry || retry.has(s.id),
+      (s) => live(s) && (!retry || retry.has(s.id)),
     );
     if (web.length === 0 && expo.length === 0) {
       await this.mark(row.id, "skipped");
@@ -374,6 +406,18 @@ export class NotificationService {
       } else {
         const body = JSON.stringify(payload);
         for (const sub of web) {
+          if (
+            !isAllowedPushEndpoint(
+              sub.endpoint,
+              this.config.notifications.endpointAllowlist,
+            )
+          ) {
+            // Never contact a host outside the allowlist (SSRF), even for old rows.
+            await this.prisma.webPushSubscription.deleteMany({
+              where: { id: sub.id },
+            });
+            continue;
+          }
           try {
             await this.providers.web.send(
               { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth },

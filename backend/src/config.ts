@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
 
+import { parseEndpointAllowlist } from "./modules/notifications/endpoint.js";
 import { pickSettingEnv } from "./modules/settings/registry.js";
 
 const boolString = z
@@ -85,6 +86,8 @@ const envSchema = z.object({
   NOTIFY_WORKER_INTERVAL_SECONDS: z.coerce.number().positive().default(5),
   NOTIFY_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(5),
   PUSH_MAX_REGISTRATIONS_PER_USER: z.coerce.number().int().min(1).default(10),
+  /** Comma separated hosts (`*.example.com` wildcards, optional `:port`) Web Push endpoints may use. Empty = built-in list of browser push services. */
+  PUSH_ENDPOINT_ALLOWLIST: z.string().default(""),
   LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   LOGIN_RATE_LIMIT_WINDOW_SECONDS: z.coerce
     .number()
@@ -141,6 +144,8 @@ export type Config = {
     workerIntervalMs: number;
     maxAttempts: number;
     maxRegistrationsPerUser: number;
+    /** Allowed Web Push endpoint host patterns (SSRF guard); never empty. */
+    endpointAllowlist: string[];
   };
   /** Present only when OIDC is fully configured. */
   oidc: OidcConfig | undefined;
@@ -243,6 +248,7 @@ export function loadConfig(
       workerIntervalMs: e.NOTIFY_WORKER_INTERVAL_SECONDS * 1000,
       maxAttempts: e.NOTIFY_MAX_ATTEMPTS,
       maxRegistrationsPerUser: e.PUSH_MAX_REGISTRATIONS_PER_USER,
+      endpointAllowlist: parseEndpointAllowlist(e.PUSH_ENDPOINT_ALLOWLIST),
     },
     oidc,
   };

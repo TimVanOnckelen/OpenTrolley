@@ -193,7 +193,7 @@ export async function runAuthCleanup(
   now = new Date(),
 ): Promise<JobCounts> {
   const old = days(30, now);
-  const [states, sessions, jobRuns] = await Promise.all([
+  const [states, sessions, jobRuns, deliveries, tickets] = await Promise.all([
     prisma.oidcLoginState.deleteMany({ where: { expiresAt: { lt: now } } }),
     prisma.session.deleteMany({
       where: {
@@ -209,8 +209,20 @@ export async function runAuthCleanup(
     prisma.jobRun.deleteMany({
       where: { startedAt: { lt: days(90, now) }, status: { not: "running" } },
     }),
+    // Push outbox: finished deliveries and unreadable Expo tickets do not live forever.
+    prisma.notificationDelivery.deleteMany({
+      where: {
+        status: { in: ["sent", "failed", "skipped"] },
+        createdAt: { lt: days(7, now) },
+      },
+    }),
+    prisma.expoPushTicket.deleteMany({
+      where: { createdAt: { lt: days(2, now) } },
+    }),
   ]);
   return {
+    notificationDeliveriesDeleted: deliveries.count,
+    expoTicketsDeleted: tickets.count,
     oidcStatesDeleted: states.count,
     sessionsDeleted: sessions.count,
     jobRunsDeleted: jobRuns.count,

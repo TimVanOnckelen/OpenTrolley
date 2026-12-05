@@ -1,7 +1,10 @@
+import { randomBytes } from "node:crypto";
+
 import { PrismaClient } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { isAllowedPushEndpoint } from "../modules/notifications/endpoint.js";
 import {
   buildPayload,
   notificationTypeOf,
@@ -90,14 +93,57 @@ function fakeProviders() {
 const FAR = () => new Date(Date.now() + 10 * 60_000);
 let counter = 0;
 const webSub = (extra: Record<string, unknown> = {}) => ({
-  endpoint: `https://push.example.com/send/${++counter}-${Math.random().toString(36).slice(2)}`,
+  endpoint: `https://fcm.googleapis.com/fcm/send/send/${++counter}-${Math.random().toString(36).slice(2)}`,
   keys: {
-    p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u",
-    auth: "tBHItJI5svbpez7KI4CCXg",
+    p256dh: Buffer.concat([Buffer.from([4]), randomBytes(64)]).toString(
+      "base64url",
+    ),
+    auth: randomBytes(16).toString("base64url"),
   },
   ...extra,
 });
 const expoToken = (n: string) => `ExponentPushToken[${n}]`;
+
+describe("push endpoint allowlist (SSRF guard)", () => {
+  const list = [
+    "fcm.googleapis.com",
+    "*.notify.windows.com",
+    "push.internal.example:8443",
+  ];
+  it("accepts only https URLs on allowlisted hosts", () => {
+    expect(
+      isAllowedPushEndpoint("https://fcm.googleapis.com/fcm/send/x", list),
+    ).toBe(true);
+    expect(
+      isAllowedPushEndpoint(
+        "https://wns2-par02p.notify.windows.com/w/?token=x",
+        list,
+      ),
+    ).toBe(true);
+    expect(
+      isAllowedPushEndpoint("https://push.internal.example:8443/x", list),
+    ).toBe(true);
+    for (const bad of [
+      "http://fcm.googleapis.com/x",
+      "https://localhost/x",
+      "https://127.0.0.1/x",
+      "https://169.254.169.254/latest/meta-data",
+      "https://[::1]/x",
+      "https://10.0.0.5/x",
+      "https://2130706433/x",
+      "https://fcm.googleapis.com.evil.example/x",
+      "https://evilfcm.googleapis.com/x",
+      "https://notify.windows.com/x",
+      "https://evil.example/x",
+      "https://fcm.googleapis.com:8443/x",
+      "https://push.internal.example/x",
+      "https://u:p@fcm.googleapis.com/x",
+      "ftp://fcm.googleapis.com/x",
+      "not a url",
+    ])
+      expect(isAllowedPushEndpoint(bad, list), bad).toBe(false);
+  });
+});
 
 describe.skipIf(!TEST_DATABASE_URL)(
   "notifications and push (integration, PostgreSQL)",
@@ -388,19 +434,125 @@ describe.skipIf(!TEST_DATABASE_URL)(
       expect(await prisma.expoPushTicket.count()).toBe(1);
     });
 
+    it("rejects internal/unlisted endpoints and malformed keys; honours PUSH_ENDPOINT_ALLOWLIST", async () => {
+      const post = (b: unknown) =>
+        call(app, editor, "POST", "/api/v1/push/web/subscriptions", b);
+      for (const endpoint of [
+        "https://169.254.169.254/latest",
+        "https://localhost:3000/x",
+        "https://evil.example/x",
+      ])
+        expect((await post({ ...webSub(), endpoint })).statusCode).toBe(400);
+      expect(
+        (
+          await post({
+            ...webSub(),
+            keys: { p256dh: "AAAAAAAAAAAA", auth: "AAAAAAAAAAAA" },
+          })
+        ).statusCode,
+      ).toBe(400);
+      await boot({ PUSH_ENDPOINT_ALLOWLIST: "push.mine.example" });
+      const mine = {
+        ...webSub(),
+        endpoint: "https://push.mine.example/abc",
+      };
+      expect(
+        (
+          await call(
+            app,
+            editor,
+            "POST",
+            "/api/v1/push/web/subscriptions",
+            mine,
+          )
+        ).statusCode,
+      ).toBe(201);
+      expect(
+        (
+          await call(
+            app,
+            editor,
+            "POST",
+            "/api/v1/push/web/subscriptions",
+            webSub(),
+          )
+        ).statusCode,
+      ).toBe(400);
+    });
+
+    it("never sends to a stored endpoint that is no longer allowlisted", async () => {
+      const sub = await subscribe(editor);
+      await prisma.webPushSubscription.update({
+        where: { id: sub.id },
+        data: { endpoint: "https://169.254.169.254/latest" },
+      });
+      await addItem(owner, "Milk");
+      await app.notifications.processDue(FAR());
+      expect(fake.web).toHaveLength(0);
+      expect(await prisma.webPushSubscription.count()).toBe(0);
+    });
+
+    it("drops queued notifications for removed members and revoked sessions", async () => {
+      await subscribe(editor);
+      await subscribe(viewer);
+      await addItem(owner, "Milk");
+      expect(await prisma.notificationDelivery.count()).toBe(2);
+      await prisma.membership.deleteMany({ where: { userId: editor.id } });
+      await prisma.session.updateMany({
+        where: { userId: viewer.id },
+        data: { revokedAt: new Date() },
+      });
+      await app.notifications.processDue(FAR());
+      expect(fake.web).toHaveLength(0);
+    });
+
+    it("lets only one worker claim a delivery and keeps events arriving mid-send", async () => {
+      await subscribe(editor);
+      await addItem(owner, "Milk");
+      const [a, b] = await Promise.all([
+        app.notifications.processDue(FAR()),
+        app.notifications.processDue(FAR()),
+      ]);
+      expect(a + b).toBe(1);
+      expect(fake.web).toHaveLength(1);
+      // A freshly claimed row is not stale: no second worker may steal it.
+      const row = (await prisma.notificationDelivery.findFirst())!;
+      await prisma.notificationDelivery.update({
+        where: { id: row.id },
+        data: { status: "sending", dueAt: new Date() },
+      });
+      expect(await app.notifications.processDue(new Date())).toBe(0);
+    });
+
+    it("password change and recovery remove push registrations of revoked sessions (AUTH-10)", async () => {
+      await subscribe(editor);
+      const sessionId = (
+        await prisma.webPushSubscription.findFirstOrThrow({
+          where: { userId: editor.id },
+        })
+      ).sessionId;
+      await prisma.session.update({
+        where: { id: sessionId },
+        data: { revokedAt: new Date(), revokedReason: "refresh_token_reuse" },
+      });
+      await addItem(owner, "Milk");
+      await app.notifications.processDue(FAR());
+      expect(fake.web).toHaveLength(0);
+    });
+
     it("validates registrations and enforces the per-user cap", async () => {
       await boot({ PUSH_MAX_REGISTRATIONS_PER_USER: "2" });
       const post = (b: unknown) =>
         call(app, editor, "POST", "/api/v1/push/web/subscriptions", b);
       expect(
-        (await post({ ...webSub(), endpoint: "http://push.example.com/x" }))
+        (await post({ ...webSub(), endpoint: "http://fcm.googleapis.com/x" }))
           .statusCode,
       ).toBe(400);
       expect(
         (
           await post({
             ...webSub(),
-            endpoint: "https://user:pw@push.example.com/x",
+            endpoint: "https://user:pw@fcm.googleapis.com/x",
           })
         ).statusCode,
       ).toBe(400);

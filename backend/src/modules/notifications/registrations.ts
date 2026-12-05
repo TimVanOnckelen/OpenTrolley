@@ -5,11 +5,24 @@ type Db = Pick<
   "webPushSubscription" | "expoPushRegistration"
 >;
 
-/** AUTH-10: drops every push registration of a user or of one session. */
+/**
+ * AUTH-10: drops every push registration of a user or of one session.
+ * `exceptSessionId` keeps the registrations of the caller's own session
+ * (password change revokes all *other* sessions).
+ */
 export async function removePushRegistrations(
   db: Db,
-  where: { userId: string } | { sessionId: string },
+  where: { userId: string; exceptSessionId?: string } | { sessionId: string },
 ): Promise<void> {
-  await db.webPushSubscription.deleteMany({ where });
-  await db.expoPushRegistration.deleteMany({ where });
+  const filter =
+    "sessionId" in where
+      ? where
+      : {
+          userId: where.userId,
+          ...(where.exceptSessionId
+            ? { sessionId: { not: where.exceptSessionId } }
+            : {}),
+        };
+  await db.webPushSubscription.deleteMany({ where: filter });
+  await db.expoPushRegistration.deleteMany({ where: filter });
 }

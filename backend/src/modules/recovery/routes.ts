@@ -1,3 +1,4 @@
+import { removePushRegistrations } from "../notifications/registrations.js";
 import type { RecoveryGrant } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -202,6 +203,7 @@ export async function recoveryRoutes(app: FastifyInstance): Promise<void> {
           where: { userId: grant.userId, revokedAt: null },
           data: { revokedAt: now, revokedReason: "account_recovered" },
         });
+        await removePushRegistrations(tx, { userId: grant.userId });
       });
       app.events.emit("access.changed", { userId: grant.userId });
       return reply.code(204).send();

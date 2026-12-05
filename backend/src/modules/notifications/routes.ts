@@ -1,11 +1,12 @@
 import { Expo } from "expo-server-sdk";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 
 import { errors } from "../../errors.js";
 import { parseInput } from "../../http.js";
 import { requireAuth } from "../auth/guards.js";
 import { idParams } from "../common/core.js";
+import { isAllowedPushEndpoint } from "./endpoint.js";
 import { eventTypes } from "./payload.js";
 import {
   getPreferences,
@@ -20,26 +21,26 @@ const base64url = z
   .max(256)
   .regex(/^[A-Za-z0-9_\-+/=]+$/, "Not a valid key.");
 
-/** Push endpoints must be https URLs without credentials (SSRF/phishing guard). */
-const endpointSchema = z
-  .string()
-  .max(2048)
-  .refine((value) => {
-    try {
-      const url = new URL(value);
-      return (
-        url.protocol === "https:" && url.username === "" && url.password === ""
-      );
-    } catch {
-      return false;
-    }
-  }, "Must be an https URL.");
+/** Web Push keys: p256dh is an uncompressed P-256 point (65 bytes), auth 16 bytes. */
+function keyOfLength(bytes: number, first?: number) {
+  return base64url.refine((value) => {
+    const buf = Buffer.from(value, "base64url");
+    return buf.length === bytes && (first === undefined || buf[0] === first);
+  }, "Not a valid key.");
+}
 
-const webSubscriptionInput = z.object({
-  endpoint: endpointSchema,
-  keys: z.object({ p256dh: base64url, auth: base64url }),
-  userAgent: z.string().max(300).optional(),
-});
+const webSubscriptionInput = (allowlist: readonly string[]) =>
+  z.object({
+    endpoint: z
+      .string()
+      .max(2048)
+      .refine(
+        (value) => isAllowedPushEndpoint(value, allowlist),
+        "Endpoint is not an allowed push service.",
+      ),
+    keys: z.object({ p256dh: keyOfLength(65, 4), auth: keyOfLength(16) }),
+    userAgent: z.string().max(300).optional(),
+  });
 
 const expoRegistrationInput = z.object({
   token: z
@@ -52,6 +53,18 @@ const expoRegistrationInput = z.object({
 
 export async function notificationRoutes(app: FastifyInstance): Promise<void> {
   const cap = app.config.notifications.maxRegistrationsPerUser;
+  const webInput = webSubscriptionInput(
+    app.config.notifications.endpointAllowlist,
+  );
+  // Registration is cheap for clients but writes rows: keep it per-user bounded.
+  const registrationLimit = {
+    rateLimit: {
+      max: 30,
+      timeWindow: 60_000,
+      keyGenerator: (request: FastifyRequest) =>
+        `push-register:${request.auth?.user.id ?? request.ip}`,
+    },
+  };
 
   app.get(
     "/api/v1/notifications/preferences",
@@ -91,10 +104,10 @@ export async function notificationRoutes(app: FastifyInstance): Promise<void> {
 
   app.post(
     "/api/v1/push/web/subscriptions",
-    { preHandler: requireAuth },
+    { preHandler: requireAuth, config: registrationLimit },
     async (request, reply) => {
       if (!app.config.notifications.enabled) throw notConfigured();
-      const input = parseInput(webSubscriptionInput, request.body);
+      const input = parseInput(webInput, request.body);
       const auth = request.auth!;
       const existing = await app.prisma.webPushSubscription.findUnique({
         where: { endpoint: input.endpoint },
@@ -142,7 +155,7 @@ export async function notificationRoutes(app: FastifyInstance): Promise<void> {
 
   app.post(
     "/api/v1/push/expo/registrations",
-    { preHandler: requireAuth },
+    { preHandler: requireAuth, config: registrationLimit },
     async (request, reply) => {
       if (!app.config.notifications.enabled) throw notConfigured();
       const input = parseInput(expoRegistrationInput, request.body);
