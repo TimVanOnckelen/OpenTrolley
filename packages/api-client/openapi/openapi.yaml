@@ -95,6 +95,56 @@ paths:
           $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/setup/restore:
+    post:
+      operationId: restoreBackup
+      summary: Restore a backup onto a fresh server
+      description: >
+        Only available while the server has not been set up (no users, no
+        household); otherwise 409 `restore_requires_fresh_server`. Validates the
+        format version, schema compatibility and checksum before writing, then
+        restores everything in one transaction (all or nothing). Restored local
+        accounts have no password except the owner, whose password is taken from
+        `ownerPassword`; sessions, push registrations and invitations are not
+        restored and all sync cursors receive `resync_required`. Use `dryRun` to
+        validate and preview without writing. Unauthenticated by necessity and
+        rate limited; the request body is limited by `BACKUP_MAX_BYTES`.
+      tags: [setup]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RestoreRequest"
+      responses:
+        "200":
+          description: Restore summary (or dry-run preview).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestoreSummary"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          description: The request exceeds `BACKUP_MAX_BYTES`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: >
+            The backup is rejected before anything is written
+            (`backup_invalid`, `backup_checksum_mismatch`,
+            `backup_version_unsupported`, `backup_schema_newer`,
+            `backup_encrypted`, `backup_decrypt_failed`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/auth/login:
     post:
       operationId: login
@@ -2260,6 +2310,45 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /api/v1/admin/backup/export:
+    post:
+      operationId: exportBackup
+      summary: Download a versioned JSON backup (owner only)
+      description: >
+        Streams the whole household as a single JSON attachment (never cached).
+        Password hashes, sessions, invitation and recovery tokens, push
+        registrations and secret settings are never included. OIDC subject
+        mappings are included only with `includeOidcLinks`. With `passphrase`
+        the file is an AES-256-GCM envelope (scrypt key derivation). The format
+        is documented in docs/backup-format.md.
+      tags: [admin]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BackupExportRequest"
+      responses:
+        "200":
+          description: The backup file.
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupFile"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/v1/notifications/preferences:
     get:
       operationId: getNotificationPreferences
@@ -2870,6 +2959,102 @@ components:
       properties:
         setupRequired:
           type: boolean
+    BackupExportRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        passphrase:
+          type: string
+          minLength: 8
+          maxLength: 1024
+          description: Encrypts the download. Keep it safe; it cannot be recovered.
+        includeOidcLinks:
+          type: boolean
+          default: false
+          description: Include OIDC subject mappings (they can later be restored only with an explicit opt-in).
+    BackupFile:
+      type: object
+      description: >
+        Either a plain backup (`format` = `opentrolley-backup`: header fields,
+        `checksum` and `data`) or an encrypted envelope (`format` =
+        `opentrolley-backup-encrypted`). See docs/backup-format.md.
+      additionalProperties: true
+      required: [format, formatVersion]
+      properties:
+        format:
+          type: string
+          enum: [opentrolley-backup, opentrolley-backup-encrypted]
+        formatVersion:
+          type: integer
+    RestoreRequest:
+      type: object
+      additionalProperties: false
+      required: [backup]
+      properties:
+        backup:
+          $ref: "#/components/schemas/BackupFile"
+        passphrase:
+          type: string
+          description: Required for encrypted backups.
+        ownerPassword:
+          type: string
+          description: Password for the restored owner. Required unless the owner's OIDC link is restored.
+        restoreOidcLinks:
+          type: boolean
+          default: false
+          description: Re-create the OIDC subject mappings contained in the backup.
+        dryRun:
+          type: boolean
+          default: false
+    RestoreSummary:
+      type: object
+      additionalProperties: false
+      required: [dryRun, backup, household, counts, warnings]
+      properties:
+        dryRun:
+          type: boolean
+        backup:
+          type: object
+          additionalProperties: false
+          required:
+            - formatVersion
+            - appVersion
+            - schemaMigration
+            - catalogVersion
+            - createdAt
+            - includesOidcLinks
+          properties:
+            formatVersion:
+              type: integer
+            appVersion:
+              type: string
+            schemaMigration:
+              type: string
+            catalogVersion:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+            includesOidcLinks:
+              type: boolean
+        household:
+          type: object
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+        warnings:
+          type: array
+          items:
+            type: string
     SetupRequest:
       type: object
       required:

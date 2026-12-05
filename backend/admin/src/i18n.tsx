@@ -185,6 +185,19 @@ const en = {
   "settings.confirmRecentsText":
     "Items on lists and favorites stay. Suggestions start learning again from scratch.",
   "settings.recentsCleared": "{count} recents cleared",
+  "backup.title": "Backup",
+  "backup.lead":
+    "Download a complete JSON backup of your household (lists, items, categories, members without passwords, favorites, recents and activity). Passwords, sessions, invitations and push registrations are never included. A JSON backup does not replace database backups.",
+  "backup.passphrase": "Passphrase (optional)",
+  "backup.passphraseHint":
+    "Encrypts the file with AES-256-GCM. Without it the backup is readable by anyone who gets the file; there is no way to recover a lost passphrase.",
+  "backup.oidc": "Include single sign-on identity links",
+  "backup.oidcWarning":
+    "Warning: the file will contain identity provider subject ids. Restoring them is optional and explicit, but keep the file private.",
+  "backup.download": "Download backup",
+  "backup.done": "Backup downloaded",
+  "backup.restoreNote":
+    "To restore, start a fresh server and use the restore option on the setup screen, or run the restore CLI (see docs/operations.md).",
   "status.title": "Status",
   "status.lead": "Health, data and maintenance jobs.",
   "status.version": "Version",
@@ -412,6 +425,19 @@ const nl: Record<MessageKey, string> = {
   "settings.confirmRecentsText":
     "Items op lijsten en favorieten blijven. Suggesties beginnen opnieuw te leren.",
   "settings.recentsCleared": "{count} recente items gewist",
+  "backup.title": "Back-up",
+  "backup.lead":
+    "Download een volledige JSON-back-up van je huishouden (lijsten, items, categorieën, leden zonder wachtwoorden, favorieten, recente items en activiteit). Wachtwoorden, sessies, uitnodigingen en pushregistraties zitten er nooit in. Een JSON-back-up vervangt geen databaseback-ups.",
+  "backup.passphrase": "Wachtwoordzin (optioneel)",
+  "backup.passphraseHint":
+    "Versleutelt het bestand met AES-256-GCM. Zonder is de back-up leesbaar voor iedereen die het bestand krijgt; een verloren wachtwoordzin is niet te herstellen.",
+  "backup.oidc": "Koppelingen met single sign-on opnemen",
+  "backup.oidcWarning":
+    "Let op: het bestand bevat subject-id's van de identiteitsprovider. Terugzetten is optioneel en expliciet, maar houd het bestand privé.",
+  "backup.download": "Back-up downloaden",
+  "backup.done": "Back-up gedownload",
+  "backup.restoreNote":
+    "Terugzetten doe je op een nieuwe server via de herstelopdracht in het installatiescherm, of met de restore-CLI (zie docs/operations.md).",
   "status.title": "Status",
   "status.lead": "Gezondheid, gegevens en onderhoudstaken.",
   "status.version": "Versie",

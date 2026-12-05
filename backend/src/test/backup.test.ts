@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { collectBackup, serializeBackup } from "../modules/backup/export.js";
+import { collectBackup } from "../modules/backup/export.js";
 import { decryptBackup, encryptBackup } from "../modules/backup/crypto.js";
 import {
   CURRENT_FORMAT_VERSION,
@@ -498,8 +498,9 @@ describe.skipIf(!TEST_DATABASE_URL)(
     });
 
     /** Re-signs a modified document so only the targeted check can fail. */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const resign = (mutate: (doc: Record<string, any>) => void) => {
-      const doc = JSON.parse(serializeBackupFrom(lastText));
+      const doc = JSON.parse(lastText);
       mutate(doc);
       const { checksum: _c, data, ...meta } = doc;
       void _c;
@@ -510,7 +511,6 @@ describe.skipIf(!TEST_DATABASE_URL)(
       return doc;
     };
     let lastText = "";
-    const serializeBackupFrom = (text: string) => text;
 
     it("rejects unknown future versions, newer schemas and inconsistent data", async () => {
       lastText = (await exportFile()).body;

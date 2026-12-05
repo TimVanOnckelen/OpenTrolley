@@ -99,6 +99,7 @@ export async function connectWithBackoff(
       if (Date.now() + delay > deadline) {
         throw new Error(
           `The database is not reachable after ${attempt} attempts (${error instanceof Error ? error.name : "error"}). Check DATABASE_URL and that PostgreSQL is running.`,
+          { cause: error },
         );
       }
       log("database not ready; retrying", { attempt, retryInMs: delay });

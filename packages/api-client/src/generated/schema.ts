@@ -92,6 +92,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore a backup onto a fresh server
+         * @description Only available while the server has not been set up (no users, no household); otherwise 409 `restore_requires_fresh_server`. Validates the format version, schema compatibility and checksum before writing, then restores everything in one transaction (all or nothing). Restored local accounts have no password except the owner, whose password is taken from `ownerPassword`; sessions, push registrations and invitations are not restored and all sync cursors receive `resync_required`. Use `dryRun` to validate and preview without writing. Unauthenticated by necessity and rate limited; the request body is limited by `BACKUP_MAX_BYTES`.
+         */
+        post: operations["restoreBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -1220,6 +1240,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/backup/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download a versioned JSON backup (owner only)
+         * @description Streams the whole household as a single JSON attachment (never cached). Password hashes, sessions, invitation and recovery tokens, push registrations and secret settings are never included. OIDC subject mappings are included only with `includeOidcLinks`. With `passphrase` the file is an AES-256-GCM envelope (scrypt key derivation). The format is documented in docs/backup-format.md.
+         */
+        post: operations["exportBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/preferences": {
         parameters: {
             query?: never;
@@ -1495,6 +1535,58 @@ export interface components {
         ClientKind: "web" | "mobile";
         SetupStatus: {
             setupRequired: boolean;
+        };
+        BackupExportRequest: {
+            /** @description Encrypts the download. Keep it safe; it cannot be recovered. */
+            passphrase?: string;
+            /**
+             * @description Include OIDC subject mappings (they can later be restored only with an explicit opt-in).
+             * @default false
+             */
+            includeOidcLinks: boolean;
+        };
+        /** @description Either a plain backup (`format` = `opentrolley-backup`: header fields, `checksum` and `data`) or an encrypted envelope (`format` = `opentrolley-backup-encrypted`). See docs/backup-format.md. */
+        BackupFile: {
+            /** @enum {string} */
+            format: "opentrolley-backup" | "opentrolley-backup-encrypted";
+            formatVersion: number;
+        } & {
+            [key: string]: unknown;
+        };
+        RestoreRequest: {
+            backup: components["schemas"]["BackupFile"];
+            /** @description Required for encrypted backups. */
+            passphrase?: string;
+            /** @description Password for the restored owner. Required unless the owner's OIDC link is restored. */
+            ownerPassword?: string;
+            /**
+             * @description Re-create the OIDC subject mappings contained in the backup.
+             * @default false
+             */
+            restoreOidcLinks: boolean;
+            /** @default false */
+            dryRun: boolean;
+        };
+        RestoreSummary: {
+            dryRun: boolean;
+            backup: {
+                formatVersion: number;
+                appVersion: string;
+                schemaMigration: string;
+                catalogVersion: string;
+                /** Format: date-time */
+                createdAt: string;
+                includesOidcLinks: boolean;
+            };
+            household: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            counts: {
+                [key: string]: number;
+            };
+            warnings: string[];
         };
         SetupRequest: {
             /** Format: email */
@@ -2323,6 +2415,51 @@ export interface operations {
             };
             400: components["responses"]["ValidationError"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    restoreBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description Restore summary (or dry-run preview). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreSummary"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            409: components["responses"]["Conflict"];
+            /** @description The request exceeds `BACKUP_MAX_BYTES`. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The backup is rejected before anything is written (`backup_invalid`, `backup_checksum_mismatch`, `backup_version_unsupported`, `backup_schema_newer`, `backup_encrypted`, `backup_decrypt_failed`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             429: components["responses"]["RateLimited"];
         };
     };
@@ -4215,6 +4352,34 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    exportBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BackupExportRequest"];
+            };
+        };
+        responses: {
+            /** @description The backup file. */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupFile"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     getNotificationPreferences: {

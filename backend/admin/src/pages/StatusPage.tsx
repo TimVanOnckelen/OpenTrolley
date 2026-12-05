@@ -1,9 +1,11 @@
 import type { JobRun } from "@opentrolley/api-client";
-import { Button } from "@opentrolley/ui";
+import { Button, Checkbox, TextField } from "@opentrolley/ui";
+import { useState, type FormEvent } from "react";
 
-import { api, unwrap } from "../api.js";
+import { ApiError, api, unwrap } from "../api.js";
 import { Loaded, StatusBadge, useAction, useLoad } from "../common.js";
 import { useI18n, type MessageKey } from "../i18n.js";
+import { useSession } from "../session.js";
 
 const COUNT_KEYS = [
   "members",
@@ -14,6 +16,79 @@ const COUNT_KEYS = [
   "activityEvents",
   "recents",
 ] as const;
+
+/** Owner-only: download a (optionally passphrase-encrypted) JSON backup. */
+function BackupSection() {
+  const { t } = useI18n();
+  const { role } = useSession();
+  const act = useAction();
+  const [passphrase, setPassphrase] = useState("");
+  const [includeOidcLinks, setIncludeOidcLinks] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (role !== "owner") return null;
+
+  async function download(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    await act(async () => {
+      const result = await api.POST("/api/v1/admin/backup/export", {
+        body: {
+          includeOidcLinks,
+          ...(passphrase ? { passphrase } : {}),
+        },
+        parseAs: "blob",
+      });
+      if (!result.response.ok || !result.data) {
+        throw new ApiError(result.response.status, "backup_failed", "");
+      }
+      const disposition = result.response.headers.get("content-disposition");
+      const name =
+        /filename="([^"]+)"/.exec(disposition ?? "")?.[1] ??
+        "opentrolley-backup.json";
+      const url = URL.createObjectURL(result.data as Blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      link.click();
+      URL.revokeObjectURL(url);
+    }, t("backup.done"));
+    setBusy(false);
+  }
+
+  return (
+    <>
+      <h2>{t("backup.title")}</h2>
+      <p className="lead">{t("backup.lead")}</p>
+      <form className="card form-grid" onSubmit={(e) => void download(e)}>
+        <TextField
+          label={t("backup.passphrase")}
+          hint={t("backup.passphraseHint")}
+          type="password"
+          autoComplete="new-password"
+          minLength={8}
+          value={passphrase}
+          onChange={(e) => setPassphrase(e.target.value)}
+        />
+        <Checkbox
+          label={t("backup.oidc")}
+          checked={includeOidcLinks}
+          onChange={(e) => setIncludeOidcLinks(e.target.checked)}
+        />
+        {includeOidcLinks ? (
+          <p className="muted" role="note">
+            {t("backup.oidcWarning")}
+          </p>
+        ) : null}
+        <div>
+          <Button type="submit" loading={busy}>
+            {t("backup.download")}
+          </Button>
+        </div>
+        <p className="muted">{t("backup.restoreNote")}</p>
+      </form>
+    </>
+  );
+}
 
 export function StatusPage() {
   const { t, formatDate } = useI18n();
@@ -186,6 +261,7 @@ export function StatusPage() {
           </>
         )}
       </Loaded>
+      <BackupSection />
     </>
   );
 }

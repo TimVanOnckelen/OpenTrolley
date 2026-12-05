@@ -33,6 +33,10 @@ docker compose up -d --build
 | `DATA_DIR`                                         | `/data`                   | Application data (generated secrets). Mounted volume `app-data`             |
 | `RUN_MIGRATIONS`                                   | `true`                    | Run `prisma migrate deploy` on start                                        |
 | `LOG_LEVEL`                                        | `info`                    | pino level; secrets, tokens and cookies are redacted                        |
+| `METRICS_ENABLED` / `METRICS_TOKEN`                | `false` / unset           | Prometheus `/metrics` (see operations.md)                                   |
+| `BACKUP_MAX_BYTES`                                 | `134217728`               | Largest accepted backup upload on restore                                   |
+| `DB_CONNECT_MAX_WAIT_SECONDS`                      | `60`                      | How long to wait for PostgreSQL at start                                    |
+| `LOG_CLIENT_IP`                                    | `false`                   | Include client IPs in request logs                                          |
 | `SHUTDOWN_TIMEOUT_MS`                              | `10000`                   | Max time to drain requests on SIGTERM                                       |
 | `LOGIN_RATE_LIMIT_MAX` / `_WINDOW_SECONDS`         | `10` / `60`               | Per-client limit on login, setup and refresh                                |
 | `ACCESS_TOKEN_TTL_MINUTES`                         | `15`                      | Mobile access token lifetime                                                |
@@ -46,6 +50,7 @@ docker compose up -d --build
 - Both are named volumes. `docker compose down` and container recreation keep them; only an
   explicit `docker compose down --volumes` deletes data. Nothing in the stack removes volumes
   automatically.
+- See [operations.md](operations.md) for backups, restore drills, monitoring and upgrades.
 - Back up the database with `docker compose exec db pg_dump -U opentrolley opentrolley > backup.sql`
   and keep `app-data` (or set `SESSION_SECRET` explicitly) so sessions survive a restore.
 

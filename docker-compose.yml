@@ -37,6 +37,9 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
       TRUST_PROXY: ${TRUST_PROXY:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Optional Prometheus endpoint (docs/operations.md). Off unless enabled.
+      METRICS_ENABLED: ${METRICS_ENABLED:-false}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
       # Optional: generated into /data/secrets.json on first start when unset.
       SESSION_SECRET: ${SESSION_SECRET:-}
     ports:
