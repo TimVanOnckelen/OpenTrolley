@@ -5,6 +5,7 @@ import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 
 import type { Config } from "./config.js";
 import { AppError } from "./errors.js";
+import { EventBus } from "./events.js";
 import { buildLoggerOptions } from "./logging.js";
 import { activityRoutes } from "./modules/activity/routes.js";
 import { authRoutes } from "./modules/auth/routes.js";
@@ -14,6 +15,9 @@ import { memberRoutes } from "./modules/members/routes.js";
 import { oidcRoutes } from "./modules/oidc/routes.js";
 import { recoveryRoutes } from "./modules/recovery/routes.js";
 import { healthRoutes } from "./modules/health/routes.js";
+import { syncRoutes } from "./modules/sync/routes.js";
+import { registerWebSocket } from "./modules/ws/gateway.js";
+import { registerEventBus } from "./modules/common/core.js";
 import { itemRoutes } from "./modules/items/routes.js";
 import { listRoutes } from "./modules/lists/routes.js";
 import { prismaPlugin } from "./plugins/prisma.js";
@@ -83,6 +87,11 @@ export async function buildApp({
       ),
   });
   await app.register(prismaPlugin, { databaseUrl: config.databaseUrl });
+  const events = new EventBus((error, event) =>
+    app.log.warn({ err: error, event }, "event handler failed"),
+  );
+  app.decorate("events", events);
+  registerEventBus(app.prisma, events);
 
   // API responses carry tokens and per-user data: never let browsers or
   // intermediaries cache them.
@@ -133,6 +142,8 @@ export async function buildApp({
   await app.register(memberRoutes);
   await app.register(recoveryRoutes);
   await app.register(oidcRoutes);
+  await app.register(syncRoutes);
+  await registerWebSocket(app);
   await registerStatic(app, config);
 
   return app;

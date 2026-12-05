@@ -66,6 +66,15 @@ const envSchema = z.object({
   OIDC_REDIRECT_URI: z.string().url().optional(),
   OIDC_BUTTON_LABEL: z.string().min(1).max(60).default("Sign in with SSO"),
   OIDC_SCOPES: z.string().default("openid email profile"),
+  /** Extra comma separated origins allowed to open the WebSocket (besides PUBLIC_URL). */
+  WS_ALLOWED_ORIGINS: z.string().default(""),
+  WS_MAX_CONNECTIONS_PER_USER: z.coerce.number().int().min(1).default(8),
+  WS_HEARTBEAT_SECONDS: z.coerce.number().positive().default(30),
+  /** How often live sockets are re-authenticated as a safety net. */
+  WS_REVALIDATE_SECONDS: z.coerce.number().positive().default(60),
+  WS_AUTH_TIMEOUT_SECONDS: z.coerce.number().positive().default(10),
+  /** Max inbound client messages per connection per 10 seconds. */
+  WS_MESSAGE_LIMIT: z.coerce.number().int().min(1).default(30),
   LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   LOGIN_RATE_LIMIT_WINDOW_SECONDS: z.coerce
     .number()
@@ -104,6 +113,14 @@ export type Config = {
   refreshTokenTtlMs: number;
   loginRateLimit: { max: number; windowMs: number };
   localLoginEnabled: boolean;
+  ws: {
+    allowedOrigins: string[];
+    maxConnectionsPerUser: number;
+    heartbeatMs: number;
+    revalidateMs: number;
+    authTimeoutMs: number;
+    messageLimit: number;
+  };
   /** Present only when OIDC is fully configured. */
   oidc: OidcConfig | undefined;
 };
@@ -184,6 +201,19 @@ export function loadConfig(
       windowMs: e.LOGIN_RATE_LIMIT_WINDOW_SECONDS * 1000,
     },
     localLoginEnabled: e.LOCAL_LOGIN_ENABLED,
+    ws: {
+      allowedOrigins: [
+        ...(e.PUBLIC_URL ? [new URL(e.PUBLIC_URL).origin] : []),
+        ...e.WS_ALLOWED_ORIGINS.split(",")
+          .map((o) => o.trim().replace(/\/+$/, ""))
+          .filter(Boolean),
+      ],
+      maxConnectionsPerUser: e.WS_MAX_CONNECTIONS_PER_USER,
+      heartbeatMs: e.WS_HEARTBEAT_SECONDS * 1000,
+      revalidateMs: e.WS_REVALIDATE_SECONDS * 1000,
+      authTimeoutMs: e.WS_AUTH_TIMEOUT_SECONDS * 1000,
+      messageLimit: e.WS_MESSAGE_LIMIT,
+    },
     oidc,
   };
 }

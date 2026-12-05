@@ -1,4 +1,9 @@
-import { MAX_PULL_LIMIT, DEFAULT_PULL_LIMIT, parseCursor, validatePushEnvelope } from "@opentrolley/sync";
+import {
+  MAX_PULL_LIMIT,
+  DEFAULT_PULL_LIMIT,
+  parseCursor,
+  validatePushEnvelope,
+} from "@opentrolley/sync";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
@@ -10,7 +15,12 @@ import { pullChanges, pushMutations, snapshot } from "./service.js";
 
 const pullQuery = z.object({
   cursor: z.string().max(20).optional(),
-  limit: z.coerce.number().int().min(1).max(MAX_PULL_LIMIT).default(DEFAULT_PULL_LIMIT),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_PULL_LIMIT)
+    .default(DEFAULT_PULL_LIMIT),
 });
 
 export async function syncRoutes(app: FastifyInstance): Promise<void> {
@@ -35,9 +45,18 @@ export async function syncRoutes(app: FastifyInstance): Promise<void> {
       const cursor = parseCursor(query.cursor);
       if (cursor === null)
         throw errors.validation("The cursor is not valid.", [
-          { field: "cursor", code: "invalid_cursor", message: "Invalid cursor." },
+          {
+            field: "cursor",
+            code: "invalid_cursor",
+            message: "Invalid cursor.",
+          },
         ]);
-      return pullChanges(app.prisma, actorOf(request).householdId, cursor, query.limit);
+      return pullChanges(
+        app.prisma,
+        actorOf(request).householdId,
+        cursor,
+        query.limit,
+      );
     },
   );
 

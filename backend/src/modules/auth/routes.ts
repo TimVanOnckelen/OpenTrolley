@@ -302,6 +302,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         where: { userId, revokedAt: null },
         data: { revokedAt: new Date(), revokedReason: "admin_revoked" },
       });
+      app.events.emit("access.changed", { userId });
       return { revoked: result.count };
     },
   );

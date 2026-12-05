@@ -146,12 +146,17 @@ function toRejection(error: unknown): Rejection {
   if (error instanceof Rejection) return error;
   if (error instanceof AppError) {
     const code =
-      CODE_ALIASES[error.code] ?? asRejectCode(error.code) ?? "validation_error";
+      CODE_ALIASES[error.code] ??
+      asRejectCode(error.code) ??
+      "validation_error";
     return new Rejection(code, error.message, error.details);
   }
   if ((error as { code?: string }).code === "P2002")
     return new Rejection("id_exists", "An entity with this id already exists.");
-  return new Rejection("internal_error", "The mutation could not be processed.");
+  return new Rejection(
+    "internal_error",
+    "The mutation could not be processed.",
+  );
 }
 
 /** Stable JSON: object keys sorted, so equal mutations hash equally. */
@@ -267,7 +272,8 @@ async function applyItem(
     } = parseInput(itemSchemas.create, {
       ...rest,
       id: m.entityId,
-      onDuplicate: (rest as { onDuplicate?: string }).onDuplicate ?? "duplicate",
+      onDuplicate:
+        (rest as { onDuplicate?: string }).onDuplicate ?? "duplicate",
     });
     const result = await createItem(
       db,
@@ -304,7 +310,9 @@ async function applyItem(
     patchFields = parseInput(itemSchemas.patch, payload);
     delete patchFields.expectedVersion;
     if (typeof patchFields.quantity === "string")
-      patchFields.quantity = new Prisma.Decimal(patchFields.quantity).toString();
+      patchFields.quantity = new Prisma.Decimal(
+        patchFields.quantity,
+      ).toString();
     payload = patchFields;
   }
   const plan = planItemMutation(itemState(row), {
@@ -586,13 +594,18 @@ export async function pushMutations(
       continue;
     }
     try {
-      results.push(await processOne(prisma, actor, checked.value, resolver, now));
+      results.push(
+        await processOne(prisma, actor, checked.value, resolver, now),
+      );
     } catch {
       // Unexpected failure: reported as retryable, nothing was recorded.
       results.push(
         rejected(
           checked.value.mutationId,
-          new Rejection("internal_error", "The mutation could not be processed."),
+          new Rejection(
+            "internal_error",
+            "The mutation could not be processed.",
+          ),
         ),
       );
     }

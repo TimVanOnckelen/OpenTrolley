@@ -104,6 +104,7 @@ export async function changeRole(
       data: { revokedAt: new Date() },
     });
   });
+  app.events.emit("access.changed", { userId });
 }
 
 const REVOKED_REASON_DISABLED = "account_disabled";
@@ -135,6 +136,7 @@ export async function setMemberDisabled(
       });
     }
   });
+  app.events.emit("access.changed", { userId });
 }
 
 /**
@@ -168,6 +170,7 @@ export async function removeMembership(
       },
     });
   });
+  app.events.emit("access.changed", { userId: membership.userId });
 }
 
 export async function removeMember(
@@ -245,4 +248,6 @@ export async function transferOwnership(
       data: { revokedAt: new Date() },
     });
   });
+  app.events.emit("access.changed", { userId: targetUserId });
+  app.events.emit("access.changed", { userId: auth.user.id });
 }

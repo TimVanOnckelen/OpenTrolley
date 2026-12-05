@@ -173,6 +173,10 @@ export async function refreshMobileSession(
       where: { id: reused.id, revokedAt: null },
       data: { revokedAt: now, revokedReason: "refresh_token_reuse" },
     });
+    app.events.emit("access.changed", {
+      userId: reused.userId,
+      sessionId: reused.id,
+    });
     app.log.warn(
       { sessionId: reused.id, userId: reused.userId },
       "refresh token reuse detected; session revoked",
@@ -235,13 +239,38 @@ export async function authenticate(
   const cookie = bearer ? undefined : readCookie(request, app.config);
   const token = bearer ?? cookie;
   if (!token) throw errors.unauthorized();
+  const context = await authenticateToken(
+    app,
+    token,
+    bearer ? "bearer" : "cookie",
+  );
 
+  if (
+    context.via === "cookie" &&
+    !SAFE_METHODS.has(request.method.toUpperCase())
+  ) {
+    const header = request.headers[CSRF_HEADER];
+    const supplied = Array.isArray(header) ? header[0] : header;
+    const expected = csrfTokenFor(app.sessionSecret, context.session.id);
+    if (!supplied || !safeEqual(supplied, expected)) {
+      throw errors.forbidden("Missing or invalid CSRF token.", "csrf_invalid");
+    }
+  }
+  return context;
+}
+
+/** Validates a raw session token (cookie value or bearer access token). */
+export async function authenticateToken(
+  app: FastifyInstance,
+  token: string,
+  via: "cookie" | "bearer",
+): Promise<AuthContext> {
   const session = await app.prisma.session.findUnique({
     where: { tokenHash: hashToken(token) },
     include: { user: { include: { memberships: true } } },
   });
   const now = Date.now();
-  const expectedKind: SessionKind = bearer ? "mobile" : "web";
+  const expectedKind: SessionKind = via === "bearer" ? "mobile" : "web";
   if (
     !session ||
     session.kind !== expectedKind ||
@@ -255,16 +284,6 @@ export async function authenticate(
       "Session is invalid or has expired.",
       "invalid_session",
     );
-  }
-
-  const via = bearer ? "bearer" : "cookie";
-  if (via === "cookie" && !SAFE_METHODS.has(request.method.toUpperCase())) {
-    const header = request.headers[CSRF_HEADER];
-    const supplied = Array.isArray(header) ? header[0] : header;
-    const expected = csrfTokenFor(app.sessionSecret, session.id);
-    if (!supplied || !safeEqual(supplied, expected)) {
-      throw errors.forbidden("Missing or invalid CSRF token.", "csrf_invalid");
-    }
   }
 
   if (now - session.lastUsedAt.getTime() > LAST_USED_THROTTLE_MS) {
@@ -289,6 +308,14 @@ export async function authenticate(
   };
 }
 
+export function sessionTokenFromCookies(
+  cookies: Record<string, string | undefined>,
+  config: Config,
+): string | undefined {
+  const value = cookies[sessionCookieName(config)];
+  return value && value.length > 0 ? value : undefined;
+}
+
 export async function revokeSession(
   app: FastifyInstance,
   where: { id: string; userId?: string },
@@ -298,6 +325,11 @@ export async function revokeSession(
     where: { ...where, revokedAt: null },
     data: { revokedAt: new Date(), revokedReason: reason },
   });
+  if (result.count > 0)
+    app.events.emit("access.changed", {
+      userId: where.userId ?? "",
+      sessionId: where.id,
+    });
   return result.count > 0;
 }
 

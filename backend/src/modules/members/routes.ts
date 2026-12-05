@@ -133,6 +133,7 @@ export async function memberRoutes(app: FastifyInstance): Promise<void> {
           data: { revokedAt: new Date(), revokedReason: "password_changed" },
         }),
       ]);
+      app.events.emit("access.changed", { userId: user.id });
       return reply.code(204).send();
     },
   );

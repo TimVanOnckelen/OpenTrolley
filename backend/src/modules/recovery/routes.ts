@@ -203,6 +203,7 @@ export async function recoveryRoutes(app: FastifyInstance): Promise<void> {
           data: { revokedAt: now, revokedReason: "account_recovered" },
         });
       });
+      app.events.emit("access.changed", { userId: grant.userId });
       return reply.code(204).send();
     },
   );
