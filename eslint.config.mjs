@@ -9,6 +9,7 @@ export default tseslint.config(
       "**/coverage/**",
       "**/node_modules/**",
       "packages/api-client/src/generated/**",
+      "mobile/.expo/**",
     ],
   },
   js.configs.recommended,
@@ -18,5 +19,14 @@ export default tseslint.config(
     languageOptions: {
       globals: globals.node,
     },
+  },
+  {
+    // Expo/Metro tooling config files are CommonJS by convention.
+    files: ["mobile/*.config.js"],
+    languageOptions: {
+      globals: globals.node,
+      sourceType: "commonjs",
+    },
+    rules: { "@typescript-eslint/no-require-imports": "off" },
   },
 );

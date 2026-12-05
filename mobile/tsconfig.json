@@ -1,8 +1,15 @@
 {
-  "extends": "../tsconfig.base.json",
+  "extends": "expo/tsconfig.base",
   "compilerOptions": {
-    "rootDir": "src",
-    "outDir": "dist"
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "verbatimModuleSyntax": true,
+    "forceConsistentCasingInFileNames": true,
+    "allowJs": false,
+    "baseUrl": ".",
+    "paths": {
+      "@opentrolley/api-client": ["../packages/api-client/src/index.ts"]
+    }
   },
-  "include": ["src"]
+  "include": ["app", "src", "expo-env.d.ts", ".expo/types/**/*.ts"]
 }
