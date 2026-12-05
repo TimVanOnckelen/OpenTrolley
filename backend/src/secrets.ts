@@ -40,8 +40,17 @@ export async function resolveSessionSecret(config: Config): Promise<string> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     const parsed = JSON.parse(await readFile(file, "utf8")) as {
-      sessionSecret: string;
+      sessionSecret?: string;
     };
+    if (
+      typeof parsed.sessionSecret !== "string" ||
+      parsed.sessionSecret.length < 32
+    ) {
+      throw new Error(
+        `${file} exists but holds no valid sessionSecret; fix or delete it.`,
+        { cause: error },
+      );
+    }
     return parsed.sessionSecret;
   }
 }

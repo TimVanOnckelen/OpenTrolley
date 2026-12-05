@@ -68,6 +68,14 @@ export async function buildApp({
   });
   await app.register(prismaPlugin, { databaseUrl: config.databaseUrl });
 
+  // API responses carry tokens and per-user data: never let browsers or
+  // intermediaries cache them.
+  app.addHook("onSend", async (request, reply) => {
+    if (request.url.startsWith("/api/") && !reply.hasHeader("cache-control")) {
+      reply.header("Cache-Control", "no-store");
+    }
+  });
+
   app.setErrorHandler((error: FastifyError | AppError, request, reply) => {
     if (error instanceof AppError) {
       for (const [name, value] of Object.entries(error.headers ?? {}))

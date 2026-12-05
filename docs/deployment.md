@@ -10,7 +10,8 @@ docker compose up --build
 
 This starts PostgreSQL and the app with documented defaults and publishes the app on
 `http://127.0.0.1:3000` (loopback only). Open it to run the one-time setup that creates the
-first owner and household. The database is never published on the host.
+first owner and household. Setup is unauthenticated and first-come, first-served, so complete it
+before exposing the server beyond loopback. The database is never published on the host.
 
 For anything beyond evaluation, generate real secrets and put the app behind HTTPS:
 

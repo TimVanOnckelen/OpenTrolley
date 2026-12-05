@@ -18,7 +18,13 @@ export function runMigrations(
       process.execPath,
       [prismaCli, "migrate", "deploy", "--schema", schema],
       {
-        env: { ...process.env, DATABASE_URL: databaseUrl },
+        env: {
+          ...process.env,
+          DATABASE_URL: databaseUrl,
+          // No telemetry / update checks (privacy: no phone-home).
+          CHECKPOINT_DISABLE: "1",
+          PRISMA_HIDE_UPDATE_MESSAGE: "1",
+        },
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
