@@ -1,5 +1,5 @@
 import type { Role } from "@prisma/client";
-import type { FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyRequest } from "fastify";
 
 import { errors } from "../../errors.js";
 import { hasRole } from "./roles.js";
@@ -16,10 +16,7 @@ declare module "fastify" {
  * preHandler: requires a valid, unrevoked, unexpired session (cookie or bearer),
  * an enabled account, and a valid CSRF header for mutating cookie requests.
  */
-export async function requireAuth(
-  request: FastifyRequest,
-  _reply: FastifyReply,
-): Promise<void> {
+export async function requireAuth(request: FastifyRequest): Promise<void> {
   request.auth = await authenticate(request);
 }
 
@@ -28,7 +25,9 @@ export async function requireAuth(
  * caller's household. Role order: viewer < editor < admin < owner.
  */
 export function requireRole(minimum: Role) {
-  return async function requireRoleHandler(request: FastifyRequest): Promise<void> {
+  return async function requireRoleHandler(
+    request: FastifyRequest,
+  ): Promise<void> {
     await requireAuth(request);
     const auth = request.auth!;
     if (!auth.membership || !hasRole(auth.membership.role, minimum)) {
