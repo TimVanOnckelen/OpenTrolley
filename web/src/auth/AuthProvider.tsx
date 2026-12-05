@@ -19,6 +19,13 @@ import {
   unwrap,
 } from "../api/client.js";
 import { useI18n } from "../i18n/index.js";
+import {
+  clearCachedSession,
+  readCachedSession,
+  wipeLocalData,
+  writeCachedSession,
+} from "../sync/session.js";
+import { SyncProvider } from "../sync/SyncProvider.js";
 
 type CurrentSession = components["schemas"]["CurrentSession"];
 
@@ -43,14 +50,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const query = useQuery({
     queryKey: SESSION_KEY,
     retry: false,
-    staleTime: 5 * 60_000,
+    networkMode: "always",
+    // A session restored from the device (offline start) is re-verified as soon as possible.
+    staleTime: (query) =>
+      (query.state.data as { offline?: boolean } | null | undefined)?.offline
+        ? 0
+        : 5 * 60_000,
     queryFn: async (): Promise<CurrentSession | null> => {
       try {
         const session = await unwrap(api().GET("/api/v1/auth/session"));
         setCsrfToken(session.csrfToken);
+        const previous = readCachedSession();
+        // A different user on this device: never leave the previous user's data behind.
+        if (previous && previous.user.id !== session.user.id)
+          await wipeLocalData(previous.user.id).catch(() => undefined);
+        writeCachedSession(session);
         return session;
       } catch (error) {
+        if (error instanceof ApiError && error.status === 0) {
+          // Offline: open from the cached session so the local replica stays usable.
+          const cached = readCachedSession();
+          if (cached) return { ...cached, offline: true } as CurrentSession;
+        }
         if (error instanceof ApiError && error.status === 401) {
+          clearCachedSession();
           resetApiClient();
           // Do not leak the previous user's data into the next session.
           qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "session" });
@@ -120,5 +143,9 @@ export function RequireSession() {
       />
     );
   }
-  return <Outlet />;
+  return (
+    <SyncProvider>
+      <Outlet />
+    </SyncProvider>
+  );
 }

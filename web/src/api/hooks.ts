@@ -4,6 +4,7 @@ import type {
   CreateItemResponse,
   Favorite,
   Item,
+  ListCategoryOrder,
   QuickAddResponse,
   ShoppingList,
   Suggestion,
@@ -14,24 +15,33 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
-  type QueryClient,
 } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 
 import { useI18n, type Locale } from "../i18n/index.js";
-import { activeItems, optimisticRank } from "../lib/items.js";
+import {
+  areEquivalent,
+  interpretQuickAdd,
+  localSuggestions,
+  sameUnit,
+} from "../sync/local.js";
+import {
+  listCategoryOrder,
+  localizeCategory,
+  rankForAppend,
+  ReadOnlyError,
+} from "../sync/replica.js";
+import {
+  useReplicaView,
+  useSync,
+  useSyncStatus,
+} from "../sync/SyncProvider.js";
 import { api, ApiError, unwrap } from "./client.js";
 
 export type ListStatus = "active" | "archived";
 type Placement = { beforeId?: string; afterId?: string };
 
 export const keys = {
-  lists: (status: string) => ["lists", status] as const,
-  list: (id: string) => ["list", id] as const,
-  items: (listId: string) => ["items", listId] as const,
-  categories: (locale: Locale) => ["categories", locale] as const,
-  categoryOrder: (listId: string, locale: Locale) =>
-    ["category-order", listId, locale] as const,
   suggestions: (q: string, listId: string, locale: Locale) =>
     ["suggestions", listId, locale, q] as const,
   favorites: ["favorites"] as const,
@@ -44,7 +54,12 @@ export function useErrorToast() {
   const { t } = useI18n();
   return useCallback(
     (error: unknown) => {
-      const status = error instanceof ApiError ? error.status : -1;
+      const status =
+        error instanceof ReadOnlyError
+          ? 403
+          : error instanceof ApiError
+            ? error.status
+            : -1;
       const message =
         status === 0
           ? t("error.network")
@@ -61,231 +76,307 @@ export function useErrorToast() {
   );
 }
 
+/* ------------------------------------------------- local replica queries */
+
+interface LocalQuery<T> {
+  data: T | undefined;
+  error: ApiError | null;
+  isPending: boolean;
+  isError: boolean;
+  isSuccess: boolean;
+  isFetching: boolean;
+  refetch: () => Promise<void>;
+}
+
+/** Before the first server state arrived: loading, or failed when the server is unreachable. */
+function useBootState() {
+  const view = useReplicaView();
+  const { engine } = useSync();
+  const status = useSyncExternalStore(engine.subscribe, engine.getStatus);
+  const failed = !view.synced && (status.error !== null || !status.online);
+  return { view, engine, failed };
+}
+
+function bootError(): ApiError {
+  return new ApiError(0, "network_error", "Cannot reach the server.");
+}
+
+const notFound = () => new ApiError(404, "not_found", "Not found");
+
 /* ------------------------------------------------------------------ lists */
 
 export function useLists(status: ListStatus) {
-  return useQuery({
-    queryKey: keys.lists(status),
-    queryFn: async () =>
-      (
-        await unwrap(
-          api().GET("/api/v1/lists", { params: { query: { status } } }),
-        )
-      ).lists,
-  });
+  const { view, engine, failed } = useBootState();
+  return useMemo<LocalQuery<ShoppingList[]>>(
+    () => ({
+      data: view.synced
+        ? view.lists.filter(
+            (l) =>
+              !l.deletedAt &&
+              (status === "archived" ? l.archivedAt : !l.archivedAt),
+          )
+        : undefined,
+      error: failed ? bootError() : null,
+      isPending: !view.synced && !failed,
+      isError: failed,
+      isSuccess: view.synced,
+      isFetching: false,
+      refetch: () => engine.syncNow(),
+    }),
+    [view, status, engine, failed],
+  );
 }
 
 export function useList(id: string) {
-  return useQuery({
-    queryKey: keys.list(id),
-    enabled: id !== "",
-    queryFn: () =>
-      unwrap(api().GET("/api/v1/lists/{id}", { params: { path: { id } } })),
-  });
+  const { view, engine, failed } = useBootState();
+  return useMemo<LocalQuery<ShoppingList>>(() => {
+    const list = view.listsById.get(id);
+    const missing = view.synced && (!list || Boolean(list.deletedAt));
+    return {
+      data: missing ? undefined : list,
+      error: missing ? notFound() : failed ? bootError() : null,
+      isPending: !view.synced && !failed,
+      isError: missing || failed,
+      isSuccess: view.synced && !missing,
+      isFetching: false,
+      refetch: () => engine.syncNow(),
+    };
+  }, [view, id, engine, failed]);
 }
 
-function invalidateLists(qc: QueryClient) {
-  return Promise.all([
-    qc.invalidateQueries({ queryKey: ["lists"] }),
-    qc.invalidateQueries({ queryKey: ["list"] }),
-  ]);
+/** Generic queue-backed mutation: persists to the outbox, then triggers a sync. */
+function useQueued<V, R = void>(
+  run: (v: V, view: ReturnType<typeof useReplicaView>) => Promise<R>,
+) {
+  const { replica, engine } = useSync();
+  const onError = useErrorToast();
+  const [pending, setPending] = useState(0);
+  const mutateAsync = useCallback(
+    async (v: V): Promise<R> => {
+      setPending((n) => n + 1);
+      try {
+        const result = await run(v, replica.getView());
+        engine.request();
+        return result;
+      } catch (error) {
+        onError(error);
+        throw error;
+      } finally {
+        setPending((n) => n - 1);
+      }
+    },
+    // `run` is recreated per render by design; the replica is the source of truth.
+    [replica, engine, onError],
+  );
+  const mutate = useCallback(
+    (v: V, options?: { onSuccess?: (result: R) => void }) => {
+      void mutateAsync(v).then(
+        (r) => options?.onSuccess?.(r),
+        () => undefined,
+      );
+    },
+    [mutateAsync],
+  );
+  return { mutate, mutateAsync, isPending: pending > 0 };
 }
 
 export function useCreateList() {
-  const qc = useQueryClient();
-  const onError = useErrorToast();
-  return useMutation({
-    mutationFn: (name: string) =>
-      unwrap(api().POST("/api/v1/lists", { body: { name } })),
-    onError,
-    onSettled: () => invalidateLists(qc),
+  const { replica } = useSync();
+  return useQueued(async (name: string, view) => {
+    const id = crypto.randomUUID();
+    const siblings = view.lists.filter((l) => !l.deletedAt && !l.archivedAt);
+    await replica.enqueue({
+      entity: "list",
+      entityId: id,
+      op: "create",
+      payload: { name, rank: rankForAppend(siblings) },
+    });
+    return { id };
   });
 }
 
 export function useRenameList() {
-  const qc = useQueryClient();
-  const onError = useErrorToast();
-  return useMutation({
-    mutationFn: (v: { id: string; name: string }) =>
-      unwrap(
-        api().PATCH("/api/v1/lists/{id}", {
-          params: { path: { id: v.id } },
-          body: { name: v.name },
-        }),
-      ),
-    onError,
-    onSettled: () => invalidateLists(qc),
+  const { replica } = useSync();
+  return useQueued(async (v: { id: string; name: string }) => {
+    await replica.enqueue({
+      entity: "list",
+      entityId: v.id,
+      op: "rename",
+      payload: { name: v.name },
+    });
   });
 }
 
 export function useMoveList() {
-  const qc = useQueryClient();
-  const onError = useErrorToast();
-  return useMutation({
-    mutationFn: (v: { id: string } & Placement) =>
-      unwrap(
-        api().POST("/api/v1/lists/{id}/move", {
-          params: { path: { id: v.id } },
-          body: v.beforeId ? { beforeId: v.beforeId } : { afterId: v.afterId },
-        }),
-      ),
-    onMutate: async (v) => {
-      await qc.cancelQueries({ queryKey: ["lists"] });
-      const snapshot = qc.getQueriesData<ShoppingList[]>({
-        queryKey: ["lists"],
-      });
-      qc.setQueriesData<ShoppingList[]>({ queryKey: ["lists"] }, (lists) => {
-        if (!lists) return lists;
-        const moving = lists.find((l) => l.id === v.id);
-        if (!moving) return lists;
-        const rest = lists.filter((l) => l.id !== v.id);
-        const idx = rest.findIndex((l) => l.id === (v.beforeId ?? v.afterId));
-        if (idx < 0) return lists;
-        rest.splice(v.beforeId ? idx : idx + 1, 0, moving);
-        return rest;
-      });
-      return { snapshot };
-    },
-    onError: (error, _v, ctx) => {
-      ctx?.snapshot.forEach(([key, data]) => qc.setQueryData(key, data));
-      onError(error);
-    },
-    onSettled: () => invalidateLists(qc),
+  const { replica } = useSync();
+  return useQueued(async (v: { id: string } & Placement) => {
+    await replica.enqueue({
+      entity: "list",
+      entityId: v.id,
+      op: "move",
+      payload: placementPayload(v),
+    });
   });
 }
 
 type ListAction = "archive" | "unarchive" | "restore";
 
 export function useListAction(action: ListAction) {
-  const qc = useQueryClient();
-  const onError = useErrorToast();
-  return useMutation({
-    mutationFn: (id: string) => {
-      const path = { params: { path: { id } } };
-      const c = api();
-      return unwrap(
-        action === "archive"
-          ? c.POST("/api/v1/lists/{id}/archive", path)
-          : action === "unarchive"
-            ? c.POST("/api/v1/lists/{id}/unarchive", path)
-            : c.POST("/api/v1/lists/{id}/restore", path),
-      );
-    },
-    onError,
-    onSettled: () => invalidateLists(qc),
+  const { replica } = useSync();
+  return useQueued(async (id: string) => {
+    await replica.enqueue({ entity: "list", entityId: id, op: action });
   });
 }
 
 export function useDeleteList() {
-  const qc = useQueryClient();
-  const onError = useErrorToast();
-  return useMutation({
-    mutationFn: (id: string) =>
-      unwrap(api().DELETE("/api/v1/lists/{id}", { params: { path: { id } } })),
-    onError,
-    onSettled: () => invalidateLists(qc),
+  const { replica } = useSync();
+  return useQueued(async (id: string) => {
+    await replica.enqueue({ entity: "list", entityId: id, op: "delete" });
   });
+}
+
+function placementPayload(p: Placement): Record<string, string> {
+  return p.beforeId ? { beforeId: p.beforeId } : { afterId: p.afterId! };
 }
 
 /* ------------------------------------------------------------- categories */
 
 export function useCategories(locale: Locale) {
-  return useQuery({
-    queryKey: keys.categories(locale),
-    queryFn: async () =>
-      (
-        await unwrap(
-          api().GET("/api/v1/categories", {
-            params: { query: { locale } },
-          }),
-        )
-      ).categories as Category[],
-    staleTime: 60_000,
-  });
+  const { view, engine, failed } = useBootState();
+  return useMemo<LocalQuery<Category[]>>(
+    () => ({
+      data: view.synced
+        ? view.categories.map((c) => localizeCategory(c, locale))
+        : undefined,
+      error: failed ? bootError() : null,
+      isPending: !view.synced && !failed,
+      isError: failed,
+      isSuccess: view.synced,
+      isFetching: false,
+      refetch: () => engine.syncNow(),
+    }),
+    [view, locale, engine, failed],
+  );
 }
 
 export function useCategoryOrder(listId: string, locale: Locale) {
-  return useQuery({
-    queryKey: keys.categoryOrder(listId, locale),
-    queryFn: () =>
-      unwrap(
-        api().GET("/api/v1/lists/{id}/category-order", {
-          params: { path: { id: listId }, query: { locale } },
-        }),
-      ),
-  });
+  const { view, engine, failed } = useBootState();
+  return useMemo<LocalQuery<ListCategoryOrder>>(
+    () => ({
+      data: view.synced ? listCategoryOrder(view, listId, locale) : undefined,
+      error: failed ? bootError() : null,
+      isPending: !view.synced && !failed,
+      isError: failed,
+      isSuccess: view.synced,
+      isFetching: false,
+      refetch: () => engine.syncNow(),
+    }),
+    [view, listId, locale, engine, failed],
+  );
+}
+
+/** Online-only action (SYNC-03): fails fast with a network error while offline. */
+function useOnlineOnly() {
+  const status = useSyncStatus();
+  return useCallback(() => {
+    if (!status.online)
+      throw new ApiError(0, "offline", "This needs a connection.");
+  }, [status.online]);
 }
 
 export function useSetCategoryOrder(listId: string) {
-  const qc = useQueryClient();
+  const { engine } = useSync();
   const onError = useErrorToast();
+  const requireOnline = useOnlineOnly();
   return useMutation({
-    mutationFn: (v: { categoryId: string } & Placement) =>
-      unwrap(
+    networkMode: "always",
+    mutationFn: (v: { categoryId: string } & Placement) => {
+      requireOnline();
+      return unwrap(
         api().PUT("/api/v1/lists/{id}/category-order/{categoryId}", {
           params: { path: { id: listId, categoryId: v.categoryId } },
           body: v.beforeId ? { beforeId: v.beforeId } : { afterId: v.afterId },
         }),
-      ),
+      );
+    },
     onError,
-    onSettled: () =>
-      qc.invalidateQueries({ queryKey: ["category-order", listId] }),
+    onSettled: () => engine.syncNow(),
   });
 }
 
 export function useResetCategoryOrder(listId: string) {
-  const qc = useQueryClient();
+  const { engine } = useSync();
   const onError = useErrorToast();
+  const requireOnline = useOnlineOnly();
   return useMutation({
-    mutationFn: () =>
-      unwrap(
+    networkMode: "always",
+    mutationFn: () => {
+      requireOnline();
+      return unwrap(
         api().DELETE("/api/v1/lists/{id}/category-order", {
           params: { path: { id: listId } },
         }),
-      ),
+      );
+    },
     onError,
-    onSettled: () =>
-      qc.invalidateQueries({ queryKey: ["category-order", listId] }),
+    onSettled: () => engine.syncNow(),
   });
 }
 
 /* ------------------------------------------------------------------ items */
 
-export function useItems(listId: string, options: { poll?: number } = {}) {
-  const qc = useQueryClient();
-  return useQuery({
-    queryKey: keys.items(listId),
-    queryFn: async () =>
-      (
-        await unwrap(
-          api().GET("/api/v1/lists/{listId}/items", {
-            params: { path: { listId }, query: { status: "all" } },
-          }),
-        )
-      ).items,
-    // Do not poll while local changes are in flight: the response could predate them.
-    refetchInterval: options.poll
-      ? () =>
-          qc.isMutating({ mutationKey: itemMutationKey(listId) }) > 0
-            ? false
-            : options.poll!
-      : false,
-    refetchOnWindowFocus: true,
-  });
+export function useItems(listId: string, _options: { poll?: number } = {}) {
+  void _options; // realtime hints replace polling
+  const { view, engine, failed } = useBootState();
+  return useMemo<LocalQuery<Item[]>>(
+    () => ({
+      data: view.synced
+        ? view.itemsOf(listId).filter((i) => !i.deletedAt)
+        : undefined,
+      error: failed ? bootError() : null,
+      isPending: !view.synced && !failed,
+      isError: failed,
+      isSuccess: view.synced,
+      isFetching: false,
+      refetch: () => engine.syncNow(),
+    }),
+    [view, listId, engine, failed],
+  );
 }
 
-/** Debounced-by-caller suggestions; an empty query returns favorites and recents. */
+/** Suggestions: server ranking while online, bundled catalog search offline. */
 export function useSuggestions(q: string, listId: string, locale: Locale) {
+  const { replica } = useSync();
+  const view = useReplicaView();
   return useQuery({
     queryKey: keys.suggestions(q, listId, locale),
-    queryFn: async () =>
-      (
-        await unwrap(
-          api().GET("/api/v1/suggestions", {
-            params: { query: { q, listId, locale, limit: q ? 8 : 12 } },
-          }),
-        )
-      ).suggestions as Suggestion[],
+    networkMode: "always",
+    queryFn: async (): Promise<Suggestion[]> => {
+      const cacheKey = `suggestions:${locale}`;
+      try {
+        const suggestions = (
+          await unwrap(
+            api().GET("/api/v1/suggestions", {
+              params: { query: { q, listId, locale, limit: q ? 8 : 12 } },
+            }),
+          )
+        ).suggestions as Suggestion[];
+        if (!q)
+          void replica.db.setKv(cacheKey, suggestions).catch(() => undefined);
+        return suggestions;
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 0) throw error;
+        const cached = (await replica.db.getKv<Suggestion[]>(cacheKey)) ?? [];
+        return localSuggestions({
+          q,
+          locale,
+          limit: 8,
+          items: replica.getView().itemsOf(listId),
+          categories: view.categories,
+          cached,
+        });
+      }
+    },
     staleTime: 15_000,
     placeholderData: (previous) => previous,
   });
@@ -294,6 +385,7 @@ export function useSuggestions(q: string, listId: string, locale: Locale) {
 export function useFavorites() {
   return useQuery({
     queryKey: keys.favorites,
+    networkMode: "always",
     queryFn: async () =>
       (await unwrap(api().GET("/api/v1/favorites"))).favorites as Favorite[],
   });
@@ -302,15 +394,18 @@ export function useFavorites() {
 export function useAddFavorite() {
   const qc = useQueryClient();
   const onError = useErrorToast();
+  const requireOnline = useOnlineOnly();
   return useMutation({
+    networkMode: "always",
     mutationFn: (item: {
       name: string;
       catalogId?: string | null;
       iconKey?: string | null;
       unit?: string | null;
       categoryId?: string | null;
-    }) =>
-      unwrap(
+    }) => {
+      requireOnline();
+      return unwrap(
         api().POST("/api/v1/favorites", {
           body: {
             name: item.name,
@@ -320,7 +415,8 @@ export function useAddFavorite() {
             ...(item.categoryId ? { categoryId: item.categoryId } : {}),
           },
         }),
-      ),
+      );
+    },
     onError,
     onSettled: () =>
       Promise.all([
@@ -330,83 +426,20 @@ export function useAddFavorite() {
   });
 }
 
-const itemMutationKey = (listId: string) => ["item-mutation", listId] as const;
-
-function patchItems(
-  qc: QueryClient,
-  listId: string,
-  fn: (items: Item[]) => Item[],
-) {
-  qc.setQueryData<Item[]>(keys.items(listId), (items) =>
-    items ? fn(items) : items,
-  );
-}
-
-/** Shared optimistic wrapper: patch cache, roll back + toast on error, refetch when settled. */
-function useOptimisticItem<V>(
-  listId: string,
-  mutationFn: (v: V) => Promise<unknown>,
-  apply: (items: Item[], v: V) => Item[],
-) {
-  const qc = useQueryClient();
-  const onError = useErrorToast();
-  const mutationKey = itemMutationKey(listId);
-  return useMutation({
-    mutationKey,
-    mutationFn,
-    onMutate: async (v: V) => {
-      await qc.cancelQueries({ queryKey: keys.items(listId) });
-      const previous = qc.getQueryData<Item[]>(keys.items(listId));
-      patchItems(qc, listId, (items) => apply(items, v));
-      return { previous };
-    },
-    onError: (error, _v, ctx) => {
-      if (ctx?.previous) qc.setQueryData(keys.items(listId), ctx.previous);
-      onError(error);
-    },
-    // Refetch only once the last in-flight mutation settles; an earlier refetch
-    // would overwrite the optimistic state of the mutations still running.
-    onSettled: () => {
-      if (qc.isMutating({ mutationKey }) > 1) return;
-      return Promise.all([
-        qc.invalidateQueries({ queryKey: keys.items(listId) }),
-        qc.invalidateQueries({ queryKey: ["lists"] }),
-        qc.invalidateQueries({ queryKey: ["suggestions"] }),
-      ]);
-    },
-  });
-}
-
-const mapItem = (items: Item[], id: string, patch: Partial<Item>) =>
-  items.map((i) => (i.id === id ? { ...i, ...patch } : i));
-
 export function useCheckItem(
-  listId: string,
-  actor: { id: string; name: string } | null,
+  _listId: string,
+  _actor: { id: string; name: string } | null,
 ) {
-  return useOptimisticItem(
-    listId,
-    (v: { id: string; checked: boolean }) => {
-      const params = { params: { path: { id: v.id } } };
-      return unwrap(
-        v.checked
-          ? api().POST("/api/v1/items/{id}/check", params)
-          : api().POST("/api/v1/items/{id}/uncheck", params),
-      );
-    },
-    (items, v) =>
-      mapItem(
-        items,
-        v.id,
-        v.checked
-          ? {
-              checked: true,
-              checkedAt: new Date().toISOString(),
-              checkedBy: actor,
-            }
-          : { checked: false, checkedAt: null, checkedBy: null },
-      ),
-  );
+  void _listId;
+  void _actor;
+  const { replica } = useSync();
+  return useQueued(async (v: { id: string; checked: boolean }) => {
+    await replica.enqueue({
+      entity: "item",
+      entityId: v.id,
+      op: v.checked ? "check" : "uncheck",
+    });
+  });
 }
 
 export interface ItemPatch {
@@ -419,97 +452,75 @@ export interface ItemPatch {
   expectedVersion?: number;
 }
 
-export function useUpdateItem(listId: string) {
-  return useOptimisticItem(
-    listId,
-    (v: { id: string; patch: ItemPatch }) =>
-      unwrap(
-        api().PATCH("/api/v1/items/{id}", {
-          params: { path: { id: v.id } },
-          body: v.patch,
-        }),
-      ),
-    (items, v) => {
-      const { expectedVersion: _ignored, ...rest } = v.patch;
-      void _ignored;
-      return mapItem(items, v.id, rest as Partial<Item>);
-    },
-  );
+export function useUpdateItem(_listId: string) {
+  void _listId;
+  const { replica } = useSync();
+  return useQueued(async (v: { id: string; patch: ItemPatch }) => {
+    const { expectedVersion: _ignored, ...fields } = v.patch;
+    void _ignored;
+    const payload = Object.fromEntries(
+      Object.entries(fields).filter(([, value]) => value !== undefined),
+    );
+    if (Object.keys(payload).length === 0) return;
+    await replica.enqueue({
+      entity: "item",
+      entityId: v.id,
+      op: "update",
+      payload,
+    });
+  });
 }
 
-export function useMoveItem(listId: string) {
-  return useOptimisticItem(
-    listId,
-    (v: { id: string } & Placement) =>
-      unwrap(
-        api().POST("/api/v1/items/{id}/move", {
-          params: { path: { id: v.id } },
-          body: v.beforeId ? { beforeId: v.beforeId } : { afterId: v.afterId },
-        }),
-      ),
-    (items, v) => {
-      const rank = optimisticRank(activeItems(items), v.id, v);
-      return rank ? mapItem(items, v.id, { rank }) : items;
-    },
-  );
+export function useMoveItem(_listId: string) {
+  void _listId;
+  const { replica } = useSync();
+  return useQueued(async (v: { id: string } & Placement) => {
+    await replica.enqueue({
+      entity: "item",
+      entityId: v.id,
+      op: "move",
+      payload: placementPayload(v),
+    });
+  });
 }
 
-export function useDeleteItem(listId: string) {
-  return useOptimisticItem(
-    listId,
-    (id: string) =>
-      unwrap(api().DELETE("/api/v1/items/{id}", { params: { path: { id } } })),
-    (items, id) => items.filter((i) => i.id !== id),
-  );
+export function useDeleteItem(_listId: string) {
+  void _listId;
+  const { replica } = useSync();
+  return useQueued(async (id: string) => {
+    await replica.enqueue({ entity: "item", entityId: id, op: "delete" });
+  });
 }
 
-export function useRestoreItem(listId: string) {
-  return useOptimisticItem(
-    listId,
-    (id: string) =>
-      unwrap(
-        api().POST("/api/v1/items/{id}/restore", {
-          params: { path: { id } },
-        }),
-      ),
-    (items) => items,
-  );
+export function useRestoreItem(_listId: string) {
+  void _listId;
+  const { replica } = useSync();
+  return useQueued(async (id: string) => {
+    await replica.enqueue({ entity: "item", entityId: id, op: "restore" });
+  });
 }
 
+/** Completed items are deleted one by one (the sync protocol has no bulk op). */
 export function useClearCompleted(listId: string) {
-  return useOptimisticItem(
-    listId,
-    () =>
-      unwrap(
-        api().POST("/api/v1/lists/{listId}/items/clear-completed", {
-          params: { path: { listId } },
-        }),
-      ),
-    (items) => items.filter((i) => !i.checked),
-  );
+  const { replica } = useSync();
+  return useQueued(async (_v: void, view) => {
+    const done = view
+      .itemsOf(listId)
+      .filter((i) => i.checked && !i.deletedAt)
+      .map((i) => i.id);
+    for (const id of done)
+      await replica.enqueue({ entity: "item", entityId: id, op: "delete" });
+    return { cleared: done.length, itemIds: done };
+  });
 }
 
 /** Restore many tombstoned items (undo for clear completed). */
-export function useRestoreItems(listId: string) {
-  const qc = useQueryClient();
-  const onError = useErrorToast();
-  return useMutation({
-    mutationFn: (ids: string[]) =>
-      Promise.all(
-        ids.map((id) =>
-          unwrap(
-            api().POST("/api/v1/items/{id}/restore", {
-              params: { path: { id } },
-            }),
-          ),
-        ),
-      ),
-    onError,
-    onSettled: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: keys.items(listId) }),
-        qc.invalidateQueries({ queryKey: ["lists"] }),
-      ]),
+export function useRestoreItems(_listId: string) {
+  void _listId;
+  const { replica } = useSync();
+  return useQueued(async (ids: string[]) => {
+    for (const id of ids)
+      await replica.enqueue({ entity: "item", entityId: id, op: "restore" });
   });
 }
 
@@ -522,54 +533,118 @@ export type AddResult =
       options: string[];
     };
 
+const MAX_QUANTITY = 100000;
+
+/** Quick add runs locally (bundled catalog + replica) so it works offline. */
 export function useQuickAdd(listId: string, locale: Locale) {
-  const qc = useQueryClient();
-  const onError = useErrorToast();
-  return useMutation({
-    mutationFn: async (v: {
-      text: string;
-      categoryId?: string | null;
-      onDuplicate?: "ask" | "merge" | "duplicate";
-    }): Promise<AddResult> => {
-      try {
-        const response = await unwrap(
-          api().POST("/api/v1/lists/{listId}/quick-add", {
-            params: { path: { listId } },
-            body: {
-              text: v.text,
-              locale,
-              onDuplicate: v.onDuplicate ?? "ask",
-              ...(v.categoryId ? { categoryId: v.categoryId } : {}),
-            },
-          }),
+  const { replica } = useSync();
+  return useQueued(
+    async (
+      v: {
+        text: string;
+        categoryId?: string | null;
+        onDuplicate?: "ask" | "merge" | "duplicate";
+      },
+      view,
+    ): Promise<AddResult> => {
+      const parsed = interpretQuickAdd(
+        v.text,
+        locale,
+        view.categories,
+        v.categoryId,
+      );
+      if (!parsed)
+        throw new ApiError(
+          400,
+          "validation_error",
+          "The text has no item name.",
         );
-        return { kind: "added", response };
-      } catch (error) {
-        if (
-          error instanceof ApiError &&
-          error.status === 409 &&
-          error.code.startsWith("equivalent_item")
-        ) {
-          const details = error.details as
-            { existingItem?: Item; options?: string[] } | undefined;
+      const mode = v.onDuplicate ?? "ask";
+      const items = view.itemsOf(listId);
+      const open = items
+        .filter((i) => !i.deletedAt && !i.checked)
+        .sort((a, b) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0));
+      const existing = open.find((i) => areEquivalent(i, parsed));
+      const response = (item: Item, merged: boolean): AddResult => ({
+        kind: "added",
+        response: {
+          item,
+          merged,
+          catalogId: parsed.catalogId,
+          parsed: {
+            quantity: parsed.quantity,
+            unit: parsed.unit,
+            name: parsed.name,
+          },
+        } as unknown as QuickAddResponse,
+      });
+
+      if (existing && mode !== "duplicate") {
+        if (!sameUnit(existing.unit, parsed.unit))
           return {
             kind: "duplicate",
-            code: error.code,
-            existing: details?.existingItem ?? null,
-            options: details?.options ?? ["merge", "duplicate"],
+            code: "equivalent_item_unit_mismatch",
+            existing,
+            options: ["duplicate"],
           };
-        }
-        throw error;
+        if (mode === "ask")
+          return {
+            kind: "duplicate",
+            code: "equivalent_item_exists",
+            existing,
+            options: ["merge", "duplicate"],
+          };
+        const total =
+          Math.round(
+            (Number(existing.quantity ?? 1) + Number(parsed.quantity ?? 1)) *
+              1e6,
+          ) / 1e6;
+        if (total > MAX_QUANTITY)
+          throw new ApiError(400, "validation_error", "Quantity too large.");
+        await replica.enqueue({
+          entity: "item",
+          entityId: existing.id,
+          op: "update",
+          payload: {
+            quantity: String(total),
+            ...(existing.unit === null && parsed.unit
+              ? { unit: parsed.unit }
+              : {}),
+          },
+        });
+        return response(
+          replica
+            .getView()
+            .itemsOf(listId)
+            .find((i) => i.id === existing.id) ?? existing,
+          true,
+        );
       }
+
+      const id = crypto.randomUUID();
+      await replica.enqueue({
+        entity: "item",
+        entityId: id,
+        op: "create",
+        payload: {
+          listId,
+          name: parsed.name,
+          catalogId: parsed.catalogId,
+          originalText: parsed.originalText,
+          iconKey: parsed.iconKey,
+          quantity: parsed.quantity,
+          unit: parsed.unit,
+          categoryId: parsed.categoryId,
+          rank: rankForAppend(open),
+        },
+      });
+      const created = replica
+        .getView()
+        .itemsOf(listId)
+        .find((i) => i.id === id);
+      return response(created as Item, false);
     },
-    onError,
-    onSettled: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: keys.items(listId) }),
-        qc.invalidateQueries({ queryKey: ["lists"] }),
-        qc.invalidateQueries({ queryKey: ["suggestions"] }),
-      ]),
-  });
+  );
 }
 
 export type { CreateItemResponse };
@@ -579,6 +654,7 @@ export type { CreateItemResponse };
 export function useActivity(listId: string | null) {
   return useInfiniteQuery({
     queryKey: keys.activity(listId),
+    networkMode: "always",
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }): Promise<ActivityPage> =>
       unwrap(

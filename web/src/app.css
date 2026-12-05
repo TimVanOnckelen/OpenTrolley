@@ -97,3 +97,47 @@ a {
 .ot-button {
   text-decoration: none;
 }
+
+/* Synchronization status (offline storage, outbox) */
+.syncbar {
+  display: grid;
+  gap: var(--ot-space-2, 0.5rem);
+  margin-block-end: var(--ot-space-3, 0.75rem);
+}
+.syncstatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--ot-color-text-muted, #5b6559);
+}
+.syncstatus[data-state="offline"],
+.syncstatus[data-state="error"] {
+  color: var(--ot-color-danger, #a4262c);
+  font-weight: 600;
+}
+.syncbanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.item__sync {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ot-color-text-muted, #5b6559);
+}
+.item__rejected {
+  display: grid;
+  gap: 0.5rem;
+  margin-block-start: 0.25rem;
+}
+.syncissue {
+  display: grid;
+  gap: 0.5rem;
+}
+.syncissue__text {
+  display: grid;
+}

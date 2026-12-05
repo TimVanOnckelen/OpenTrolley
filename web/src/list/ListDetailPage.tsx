@@ -63,7 +63,7 @@ export function ListDetailPage() {
   const toast = useToast();
   const session = useSession();
   const list = useList(id);
-  const items = useItems(id, { poll: 15_000 });
+  const items = useItems(id);
   const categories = useCategories(locale);
   const order = useCategoryOrder(id, locale);
 

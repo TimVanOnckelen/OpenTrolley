@@ -16,6 +16,7 @@ import { ListDetailPage } from "./list/ListDetailPage.js";
 import { ListsPage } from "./lists/ListsPage.js";
 import { NotFoundPage, SettingsPage } from "./pages.js";
 import { ShoppingModePage } from "./shop/ShoppingModePage.js";
+import { SyncStatusBar } from "./sync/SyncStatus.js";
 
 function ShellLayout() {
   const { t } = useI18n();
@@ -59,6 +60,7 @@ function ShellLayout() {
         </Link>
       )}
     >
+      <SyncStatusBar />
       <Outlet />
     </AppShell>
   );

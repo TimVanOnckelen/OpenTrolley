@@ -1,5 +1,6 @@
 import type { Dictionary } from "./en.js";
 import { shoppingNl } from "./shopping.nl.js";
+import { syncNl } from "./sync.nl.js";
 
 export const nl: Dictionary = {
   "app.name": "OpenTrolley",
@@ -103,4 +104,5 @@ export const nl: Dictionary = {
   "settings.language.nl": "Nederlands",
   "notfound.title": "Pagina niet gevonden",
   ...shoppingNl,
+  ...syncNl,
 };

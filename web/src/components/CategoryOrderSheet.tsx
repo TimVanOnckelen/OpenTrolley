@@ -8,6 +8,7 @@ import {
   useSetCategoryOrder,
 } from "../api/hooks.js";
 import { useI18n } from "../i18n/index.js";
+import { useSyncStatus } from "../sync/SyncProvider.js";
 import { placementFor, stepPlacement, useDragReorder } from "../lib/reorder.js";
 import { CatalogIcon } from "./CatalogIcon.js";
 
@@ -27,6 +28,8 @@ export function CategoryOrderSheet({
   const order = useCategoryOrder(listId, locale);
   const setOrder = useSetCategoryOrder(listId);
   const reset = useResetCategoryOrder(listId);
+  const online = useSyncStatus().online;
+  const canChange = canEdit && online;
 
   const entries = useMemo(
     () =>
@@ -46,7 +49,7 @@ export function CategoryOrderSheet({
   const move = (categoryId: string, placement: object | null) => {
     if (placement) setOrder.mutate({ categoryId, ...placement });
   };
-  const rowProps = useDragReorder(canEdit, (dragged, target) =>
+  const rowProps = useDragReorder(canChange, (dragged, target) =>
     move(dragged, placementFor(ids, dragged, target)),
   );
 
@@ -58,7 +61,7 @@ export function CategoryOrderSheet({
       title={t("catorder.title")}
       closeLabel={t("common.close")}
       footer={
-        canEdit && anyOverride ? (
+        canChange && anyOverride ? (
           <Button
             variant="secondary"
             loading={reset.isPending}
@@ -71,6 +74,9 @@ export function CategoryOrderSheet({
       }
     >
       <p>{t("catorder.help")}</p>
+      {canEdit && !online ? (
+        <p className="hint">{t("catorder.offline")}</p>
+      ) : null}
       {order.isPending ? <Spinner label={t("common.loading")} /> : null}
       {order.isError ? <p role="alert">{t("catorder.loadError")}</p> : null}
       <ul className="plain catorder">
@@ -87,7 +93,7 @@ export function CategoryOrderSheet({
               {entry.overridden ? (
                 <span className="badge">{t("catorder.custom")}</span>
               ) : null}
-              {canEdit ? (
+              {canChange ? (
                 <>
                   <IconButton
                     label={t("catorder.moveUp", { name })}

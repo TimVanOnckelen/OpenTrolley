@@ -53,7 +53,7 @@ describe("shopping mode", () => {
       "Bread",
       "Eggs",
     ]);
-    expect(screen.getByRole("status")).toHaveTextContent("1 of 4 done");
+    expect(screen.getByText("1 of 4 done")).toBeInTheDocument();
   });
 
   it("follows a custom per-list category order", async () => {
@@ -72,16 +72,12 @@ describe("shopping mode", () => {
     renderApp(`/lists/${list.id}/shop`);
     await user.click(await screen.findByRole("checkbox", { name: /Milk/ }));
     await waitFor(() =>
-      expect(
-        server.called(`POST /items/${server.items[2]!.id}/check`),
-      ).toHaveLength(1),
+      expect(server.pushedOps("check", server.items[2]!.id)).toHaveLength(1),
     );
     const recent = screen.getByRole("region", { name: "Recently completed" });
     await user.click(within(recent).getByRole("checkbox", { name: /Eggs/ }));
     await waitFor(() =>
-      expect(
-        server.called(`POST /items/${server.items[3]!.id}/uncheck`),
-      ).toHaveLength(1),
+      expect(server.pushedOps("uncheck", server.items[3]!.id)).toHaveLength(1),
     );
   });
 
