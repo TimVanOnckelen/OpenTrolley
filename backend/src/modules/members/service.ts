@@ -87,16 +87,23 @@ export async function changeRole(
     throw errors.forbidden("You cannot grant this role.", "role_not_grantable");
   }
   // Compare-and-swap on the role we authorised against.
-  const result = await app.prisma.membership.updateMany({
-    where: { id: target.id, role: target.role },
-    data: { role },
+  await app.prisma.$transaction(async (tx) => {
+    const result = await tx.membership.updateMany({
+      where: { id: target.id, role: target.role },
+      data: { role },
+    });
+    if (result.count !== 1) {
+      throw errors.conflict(
+        "member_changed",
+        "The member was changed concurrently; reload and retry.",
+      );
+    }
+    // Pending recovery links were issued under the old role.
+    await tx.recoveryGrant.updateMany({
+      where: { userId, usedAt: null, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
   });
-  if (result.count !== 1) {
-    throw errors.conflict(
-      "member_changed",
-      "The member was changed concurrently; reload and retry.",
-    );
-  }
 }
 
 const REVOKED_REASON_DISABLED = "account_disabled";
@@ -219,7 +226,12 @@ export async function transferOwnership(
       );
     }
     const promoted = await tx.membership.updateMany({
-      where: { id: target.id, householdId, role: { not: "owner" } },
+      where: {
+        id: target.id,
+        householdId,
+        role: { not: "owner" },
+        user: { disabledAt: null },
+      },
       data: { role: "owner" },
     });
     if (promoted.count !== 1) {
@@ -228,5 +240,9 @@ export async function transferOwnership(
         "The member was changed concurrently; reload and retry.",
       );
     }
+    await tx.recoveryGrant.updateMany({
+      where: { userId: targetUserId, usedAt: null, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
   });
 }

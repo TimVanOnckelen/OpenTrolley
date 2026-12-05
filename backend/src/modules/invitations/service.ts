@@ -156,6 +156,18 @@ export async function consumeInvitation(
       AND "revokedAt" IS NULL
       AND "expiresAt" > now()
       AND "useCount" < "maxUses"
+      -- The issuer must still be an active member allowed to grant the role, so
+      -- demoting or removing an admin also kills the invitations they issued.
+      AND EXISTS (
+        SELECT 1 FROM "memberships" m
+        JOIN "users" u ON u."id" = m."userId"
+        WHERE m."userId" = "invitations"."createdById"
+          AND m."householdId" = "invitations"."householdId"
+          AND u."disabledAt" IS NULL
+          AND (m."role"::text = 'owner'
+            OR (m."role"::text = 'admin'
+              AND "invitations"."role"::text IN ('editor', 'viewer')))
+      )
     RETURNING "id", "householdId", "role"::text AS "role"`;
   const row = rows[0];
   if (!row) throw invalid();

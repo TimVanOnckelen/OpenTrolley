@@ -1,5 +1,11 @@
 import { Button, ErrorState, Icon, Spinner, TextField } from "@opentrolley/ui";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { api, errorCode, setCsrfToken } from "./api.js";
@@ -269,8 +275,24 @@ type Preview = {
   oidcButtonLabel: string | null;
 };
 
-export function InvitePage() {
+/**
+ * Reads the secret path token once and strips it from the address bar and
+ * history entry so it does not linger in history, screenshots or shared URLs.
+ */
+function useOneShotToken(stripTo: string): string {
   const { token = "" } = useParams();
+  const kept = useRef(token);
+  if (!kept.current && token) kept.current = token;
+  useEffect(() => {
+    if (kept.current && typeof window !== "undefined") {
+      window.history.replaceState(window.history.state, "", stripTo);
+    }
+  }, [stripTo]);
+  return kept.current;
+}
+
+export function InvitePage() {
+  const token = useOneShotToken("/invite");
   const { t } = useI18n();
   const errorText = useErrorText();
   const navigate = useNavigate();
@@ -411,7 +433,7 @@ export function InvitePage() {
 }
 
 export function RecoverPage() {
-  const { token = "" } = useParams();
+  const token = useOneShotToken("/recover");
   const { t } = useI18n();
   const errorText = useErrorText();
   const [busy, setBusy] = useState(false);

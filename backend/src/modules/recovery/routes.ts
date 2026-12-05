@@ -7,6 +7,7 @@ import { parseInput } from "../../http.js";
 import { requireAction } from "../auth/guards.js";
 import { hashPassword, validatePassword } from "../auth/password.js";
 import { rateLimitFor } from "../auth/routes.js";
+import { canManageMember } from "../auth/policy.js";
 import { generateToken, hashToken } from "../auth/tokens.js";
 import { publicBaseUrl } from "../invitations/service.js";
 import { assertCanManage, loadMember } from "../members/service.js";
@@ -150,6 +151,23 @@ export async function recoveryRoutes(app: FastifyInstance): Promise<void> {
         grantStatus(grant) !== "active" ||
         grant.user.disabledAt ||
         grant.user.memberships.length === 0
+      ) {
+        throw invalid();
+      }
+      // The issuer must still be allowed to manage this member: a link issued
+      // for an editor must not reset an account that was promoted since.
+      const issuer = grant.createdById
+        ? await app.prisma.membership.findFirst({
+            where: {
+              userId: grant.createdById,
+              householdId: grant.householdId,
+              user: { disabledAt: null },
+            },
+          })
+        : null;
+      if (
+        !issuer ||
+        !canManageMember(issuer.role, grant.user.memberships[0]!.role)
       ) {
         throw invalid();
       }
