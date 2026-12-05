@@ -29,6 +29,7 @@ import { createProfileStorage, type ProfileStorage } from "../core/namespacing";
 import { ProfileStore, type ServerProfile } from "../core/profiles";
 import { normalizeServerUrl } from "../core/url";
 import { kvStore, secretStore } from "../platform/storage";
+import { discardReplica, rememberSignedInUser } from "../platform/syncRuntime";
 import {
   resolveTheme,
   type Theme,
@@ -46,6 +47,8 @@ interface AppContextValue {
   ready: boolean;
   theme: Theme;
   prefs: Prefs;
+  /** Effective UI locale (preference or device). */
+  locale: Locale;
   setPrefs(next: Partial<Prefs>): Promise<void>;
   t: Translator;
   profiles: readonly ServerProfile[];
@@ -63,6 +66,8 @@ interface AppContextValue {
   switchProfile(id: string): Promise<void>;
   removeProfile(id: string): Promise<void>;
   api(profileId: string): ProfileApi;
+  /** Token manager of a profile (used by the sync engine to renew access tokens). */
+  tokens(profileId: string): TokenManager;
   storage(profileId: string): ProfileStorage;
   login(profileId: string, email: string, password: string): Promise<void>;
   logout(profileId: string): Promise<void>;
@@ -156,6 +161,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ready,
     theme,
     prefs,
+    locale,
     t,
     async setPrefs(next) {
       const merged = { ...prefs, ...next };
@@ -186,6 +192,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     async removeProfile(id) {
       const rt = runtimes.current.get(id);
+      // Close the sync session and delete the local replica (the UI warned about unsynced work).
+      await discardReplica(id);
       // Best-effort server-side logout so the session does not linger remotely.
       if (rt && (await rt.tokens.isSignedIn()))
         await rt.api.logout().catch(() => undefined);
@@ -205,20 +213,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!profile) throw new Error("Unknown profile");
       return runtimeFor(profile).api;
     },
+    tokens(profileId) {
+      const profile = store.get(profileId);
+      if (!profile) throw new Error("Unknown profile");
+      return runtimeFor(profile).tokens;
+    },
     storage: (profileId) => createProfileStorage(kvStore, profileId),
     async login(profileId, email, password) {
       const profile = store.get(profileId);
       if (!profile) throw new Error("Unknown profile");
-      await runtimeFor(profile).api.login(
+      const auth = await runtimeFor(profile).api.login(
         email,
         password,
         `OpenTrolley (${Platform.OS})`,
       );
+      // Before the signed-in flag flips: the sync engine checks the user before pushing.
+      await rememberSignedInUser(profileId, auth.user.id);
       setSignedIn((s) => ({ ...s, [profileId]: true }));
     },
     async logout(profileId) {
       const profile = store.get(profileId);
       if (!profile) return;
+      // Signing out removes the local replica; callers confirm unsynced changes first.
+      await discardReplica(profileId);
       await runtimeFor(profile).api.logout();
       setSignedIn((s) => ({ ...s, [profileId]: false }));
     },

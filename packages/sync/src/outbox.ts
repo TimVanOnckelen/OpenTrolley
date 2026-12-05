@@ -254,6 +254,13 @@ export class Outbox {
     return mutation;
   }
 
+  /** Removes every entry (user-confirmed discard of unsynced work). */
+  async clear(): Promise<void> {
+    await this.init();
+    this.entries = [];
+    await this.persist();
+  }
+
   /** User-confirmed removal of a rejected mutation. */
   dismiss(mutationId: string): Promise<boolean> {
     return this.mutate(() => this.dismissLocked(mutationId));

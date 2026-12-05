@@ -7,7 +7,15 @@ export default function TabsLayout() {
   const { theme, t } = useApp();
   const icon = (glyph: string) =>
     function TabIcon({ color }: { color: ColorValue }) {
-      return <Text style={{ color, fontSize: 20 }}>{glyph}</Text>;
+      return (
+        <Text
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+          style={{ color, fontSize: 20 }}
+        >
+          {glyph}
+        </Text>
+      );
     };
   return (
     <Tabs
@@ -25,6 +33,10 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{ title: t("tabs.lists"), tabBarIcon: icon("☰") }}
+      />
+      <Tabs.Screen
+        name="activity"
+        options={{ title: t("tabs.activity"), tabBarIcon: icon("◔") }}
       />
       <Tabs.Screen
         name="settings"

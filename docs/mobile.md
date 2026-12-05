@@ -18,13 +18,14 @@ Quality gates: `npm run typecheck -w @opentrolley/mobile` (also the `build` scri
 
 ## Architecture
 
-| Area              | Location                           | Notes                                                                                                          |
-| ----------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Pure logic        | `mobile/src/core/*`                | URL validation, QR parsing, profile store, namespacing, health probe, token manager, API wiring, i18n (tested) |
-| Platform adapters | `mobile/src/platform/storage.ts`   | `expo-secure-store` (secrets) and AsyncStorage (non-secret data)                                               |
-| State/context     | `mobile/src/state/AppProvider.tsx` | Active profile, per-profile API/token runtime, theme and language preferences                                  |
-| UI and routes     | `mobile/src/ui`, `mobile/app`      | Tabs (Lists, Settings), `server`, `scan`, `login`, `sessions`                                                  |
-| Theme             | `mobile/src/theme/tokens.ts`       | Light/dark/system; single adapter point for `@opentrolley/design-tokens/native`                                |
+| Area              | Location                                                                | Notes                                                                                                                     |
+| ----------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Pure logic        | `mobile/src/core/*`                                                     | URL validation, QR parsing, profile store, namespacing, health probe, token manager, API wiring, i18n (tested)            |
+| Platform adapters | `mobile/src/platform/storage.ts`                                        | `expo-secure-store` (secrets) and AsyncStorage (non-secret data)                                                          |
+| State/context     | `mobile/src/state/AppProvider.tsx`                                      | Active profile, per-profile API/token runtime, theme and language preferences                                             |
+| UI and routes     | `mobile/src/ui`, `mobile/app`                                           | Tabs (Lists, Activity, Settings), `server`, `scan`, `login`, `sessions`, `list/[id]` (+ `shop`, `activity`, `categories`) |
+| Data access       | `mobile/src/core/repository.ts`, `restRepository.ts`, `mobile/src/data` | `ListsRepository` interface, REST implementation, TanStack Query hooks with optimistic updates (see below)                |
+| Theme             | `mobile/src/theme/tokens.ts`                                            | Light/dark/system; single adapter point for `@opentrolley/design-tokens/native`                                           |
 
 ### Server profiles
 
@@ -61,6 +62,50 @@ Endpoints assumed by the mobile client (declared locally in `mobile/src/core/api
 | `GET /api/v1/auth/sessions`         | -                                                    | `{ sessions: [{ id, deviceName, createdAt, lastUsedAt, current }] }`          |
 | `DELETE /api/v1/auth/sessions/{id}` | -                                                    | `204`                                                                         |
 
+## Lists, items and shopping (OT-019)
+
+Screens only talk to the `ListsRepository` interface (`mobile/src/core/repository.ts`) through the hooks in `mobile/src/data/hooks.ts`. Today it is implemented over REST (`restRepository.ts`, bearer client of the active profile). The offline layer (issue #20: SQLite + outbox) replaces the implementation in `DataProvider` without touching screens. The query cache is recreated per server and per sign-in, so data never leaks between servers or accounts.
+
+- **Lists tab**: active/archived, create, rename, move up/down reorder, archive (undo), delete (confirm + undo). Viewers get a read-only notice and no mutating controls.
+- **List detail** (`app/list/[id]`): quick add with debounced server suggestions merged with instant on-device catalog hits (`core/suggestions.ts`), favorites/recents chips, the equivalent-item (409) merge/duplicate dialog (`core/duplicate.ts`), inline quantity +/-, check with haptics, category-grouped or flat view, item reorder with move up/down buttons (accessible alternative to drag), item editor bottom sheet, completed section (tap to restore, clear completed with undo), per-list category order screen.
+- **Shopping mode** (`list/[id]/shop`): large targets, unchecked items first in category order, recently completed, 5 s polling, optional keep-awake switch (`expo-keep-awake`, released on leaving).
+- **Activity** (tab and per list): cursor pagination (infinite scroll plus a "Load more" button).
+- Catalog icons are original SVGs from `@opentrolley/catalog`, rendered with `react-native-svg` (`SvgXml`); they are decorative (hidden from screen readers).
+- `@opentrolley/catalog` and `@opentrolley/sync` are consumed from source via `tsconfig` paths, the Vitest aliases and the Metro resolver in `metro.config.js`. `npx expo export --platform android` bundles successfully.
+- Pure logic with Vitest tests: `core/items.ts` (grouping, sorting, placement, quantity stepping), `core/suggestions.ts`, `core/duplicate.ts`, `core/activity.ts`, `core/restRepository.ts` (error mapping).
+
+## Offline synchronization (OT-020)
+
+Lists and items work without a connection. The app never reads the network for list data: screens read the local
+**SQLite replica**, and edits go to a persistent **outbox**.
+
+- **Storage** (`src/core/sync/replica.ts`): one database file per server profile (`opentrolley-<profileId>.db`, expo-sqlite)
+  with lists, items, categories, category-order overrides, cursor, device id, cached user and favorites/suggestions, and the
+  outbox table. The file records its profile id and server URL and refuses to open for another one. Removing a server or
+  signing out deletes the file.
+- **Reads** are the replica plus the still-unsynced outbox mutations replayed in order (`overlay.ts`), so a rejected or
+  resynced mutation needs no undo: it simply stops being replayed. Quick add parses and matches the catalog on the device
+  and asks about equivalent items offline exactly like online.
+- **Writes** (`offlineRepository.ts`) are persisted in the outbox (idempotent `mutationId`s, hybrid logical clock times from
+  `@opentrolley/sync`), then the engine pushes them in order. Category order, favorites and activity are not part of the push
+  protocol: they use REST while online and fail with "needs a connection" offline (favorites/suggestions show the last cached copy).
+- **Engine** (`engine.ts`): push, then pull from the stored cursor; `410 resync_required` fetches a snapshot, replaces the
+  replica by id and keeps the outbox. Failures retry with exponential, jittered backoff. A 401 renews the token once; a dead
+  refresh token makes the app read-only ("session expired", outbox kept, edits resume after sign-in); a 403 means access was
+  revoked (read-only until the user presses "Try again").
+- **Triggers** (`platform/syncRuntime.ts`): WebSocket hints (`ws.ts`: bearer in `Sec-WebSocket-Protocol`, reconnect with backoff
+  and jitter, token renewed before every connect, closed in the background, reopened in the foreground), app foreground,
+  NetInfo reconnect, a 45 s safety poll (5 min while the socket is open) and every local edit.
+- **Isolation**: the engine, store and transport are bound to one `(profileId, baseUrl)`; construction throws if they disagree,
+  and `SyncManager` closes the previous session (late responses are discarded) before opening the next. Credentials are only
+  ever read from the active profile's token manager.
+- **UX**: rows show "Saving" or "Not saved"; a banner above data screens shows offline/pending, rejected changes (try again or
+  dismiss), "refreshed from the server" after a resync, expired session (sign in) and revoked access. Signing out or removing
+  a server with unsynced changes asks whether to sync first or discard.
+- Pure TypeScript logic is covered by Vitest with a real SQLite (`node:sqlite`) behind the same adapter interface
+  (`src/core/sync/*.test.ts`): offline queue and flush, restart from disk, 410 resync, rejection, token expiry during push,
+  revoked access, profile-switch isolation and WebSocket reconnect.
+
 ## Setup QR format
 
 ```
@@ -90,9 +135,63 @@ The acceptance criterion "iOS and Android critical onboarding/authentication flo
 11. **Accessibility**: VoiceOver/TalkBack read button and field labels; error/warning notices are announced and include a text marker, not only colour; touch targets >= 48dp; large font sizes do not clip.
 12. Record device model, OS version, build type and any deviations in the OT-018 issue.
 
+## Real-device manual test checklist (OT-019 acceptance)
+
+Run on one physical iPhone and one Android phone against a server with an owner and a viewer account (HTTPS):
+
+1. **Lists**: create a list, rename it, reorder two lists with the arrow buttons, archive (Undo restores) and restore from the Archived tab, delete (confirmation, Undo restores). Pull to refresh works. Server unreachable -> error state with retry.
+2. **Quick add**: type `2 kg apples` -> suggestions with icons appear after a short pause; tap one -> item added with quantity/unit and a success snackbar; repeat the same -> equivalent-item dialog offers merge/separate; try a different unit -> only "Add as separate item". Dutch locale: `melk`, `2 stuks tomaten` and typos match like the PWA. Favorites/recents chips show when the field is empty.
+3. **Item row**: check/uncheck gives haptic feedback and moves the item to Completed; `-`/`+` change the quantity (never below 1); the row shows "Saving" briefly; turning on airplane mode and checking an item rolls back with an error snackbar.
+4. **Editor sheet**: open an item, change name, quantity (comma and dot), unit, category, note, icon; save. Add to favorites. Delete -> Undo restores. Keyboard never hides the focused field; sheet respects the home indicator.
+5. **Completed**: tap a completed item to put it back; Clear completed shows a count and Undo restores all.
+6. **View**: By category follows the list's category order; Flat shows manual order; Reorder items uses move up/down and persists after reload. Category order screen: move categories, "Reset to household order".
+7. **Shopping mode**: large rows, unchecked first by category, recently completed at the bottom; progress text updates; toggling Keep screen on stops auto-lock and releases when leaving the screen; changes from another device appear within ~5 s.
+8. **Activity**: tab and per-list feed show localized sentences; scrolling to the end loads the next page; "Load more" works; unknown actions show a generic line.
+9. **Viewer account**: all lists show the read-only notice; no create/rename/delete/quick add/check/quantity controls; shopping mode is read-only; editor opens read-only.
+10. **Archived list**: shows the archived notice and no editing controls.
+11. **Accessibility/appearance**: VoiceOver/TalkBack announce checkbox state, +/- labels with item names, snackbar messages; with the largest system font and display size nothing is clipped and rows grow; Reduce Motion disables sheet slide animations; light, dark and system themes are legible; landscape keeps content inside safe areas.
+12. **Servers**: switch to another server profile -> lists/items of the previous server never appear.
+
+## Real-device manual test checklist (OT-020 acceptance)
+
+Use two devices (or a device plus the PWA) on the same household, HTTPS server, owner and viewer accounts. Record device,
+OS, build and deviations in the OT-020 issue.
+
+1. **Offline shopping**: open a list online, enable airplane mode, force-close and reopen the app: lists and items still load
+   immediately. Check/uncheck items, change quantities, add items by quick add (including an equivalent item: the merge/separate
+   dialog still appears), rename/archive/delete a list, reorder items. Rows show "Saving", the banner says how many changes wait.
+   Category order, adding a favorite and the activity feed say they need a connection.
+2. **Reconnect**: turn airplane mode off with the app open and in the foreground: pending changes disappear within seconds,
+   the other device/PWA shows them, and their changes appear on the phone. Repeat with only Wi-Fi toggled and with the server
+   stopped and started again (retries back off, no tight loop).
+3. **Convergence**: edit the same item on two devices while one is offline (e.g. quantities, check on one and delete on the
+   other); after reconnect both devices and the PWA show the same state (see `docs/sync-protocol.md` conflict rules).
+4. **Process death**: with unsynced changes, swipe the app away (or force stop on Android) and reopen offline: the changes are
+   still shown as pending; go online: they sync exactly once (no duplicate items).
+5. **Background/foreground**: background the app for several minutes while another device edits; on return the data refreshes
+   without a manual pull, and the WebSocket reconnects (check the server log for one socket per device, none while in background).
+6. **Revoked access**: while the phone has unsynced changes, remove the member or lower the role to viewer on the server. The
+   banner reports revoked access or the rejected changes ("you are not allowed to edit"), lists become read-only, rejected
+   changes can be retried or dismissed, nothing is lost silently.
+7. **Token expiry**: revoke the phone's session under Devices and sessions from another device (or let the refresh token expire).
+   The app keeps showing cached lists read-only with "session expired" and a Sign in button; after signing in again the queued
+   changes sync.
+8. **Resync**: on the server purge old tombstones (retention) while the phone was offline for longer than the retention period:
+   on reconnect the banner says the lists were refreshed, unsynced changes are still there and then sync.
+9. **Sign-out and remove**: with unsynced changes, Sign out and Remove server warn with the number of changes; "Sync first"
+   pushes them (while online), "Discard and continue" deletes them. After sign-out the replica is gone (re-login downloads again).
+10. **Server profiles**: with two servers, make offline edits on server A, switch to B and back: A's changes stay pending and are
+    only ever sent to A; B shows only its own data; server B's logs never show A's mutation ids.
+11. **Rejected state**: make a change that the server rejects (e.g. edit an item that another device deleted and the server
+    purged); the row shows "Not saved" and the banner offers Try again / Dismiss.
+12. Check Dutch and English wording and VoiceOver/TalkBack announcements for the banner (it is an alert).
+
 ## Known gaps / follow-ups
 
 - Auth endpoints are typed locally until the OpenAPI contract and generated client include them; `apiVersion`/`version` in the health response are optional and should be added by the backend.
 - Colours live in `mobile/src/theme/tokens.ts` until `@opentrolley/design-tokens/native` is available.
-- Lists, sync (SQLite outbox), catalog cache and push registration reuse the namespaced storage interfaces and arrive in later issues.
+- Catalog cache and push registration reuse the namespaced storage interfaces and arrive in later issues.
+- Offline sync: signing in as a different user on a profile whose replica survived a session expiry would push the old user's queued changes under the new account (the replica is only deleted on explicit sign-out/removal). Retryable rejections that never succeed stay pending (they are visible in the pending count). The activity feed has no offline cache. The expo-sqlite/NetInfo/WebSocket glue (`src/platform/syncRuntime.ts`) is only verified on device (checklist above).
+- Item and list reordering uses move up/down buttons; long-press drag (needs `react-native-reanimated`) is not implemented.
+- Shopping mode and the list detail still poll the local replica (5 s / 15 s) in addition to WebSocket hints, which is cheap because it never hits the network.
 - OIDC sign-in on mobile is not part of this issue.

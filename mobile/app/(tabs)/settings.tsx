@@ -2,8 +2,9 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, View } from "react-native";
 
-import type { Locale } from "../../src/core/i18n";
+import { pluralKey, type Locale } from "../../src/core/i18n";
 import type { ServerProfile } from "../../src/core/profiles";
+import { syncManager, unsyncedCount } from "../../src/platform/syncRuntime";
 import { useApp } from "../../src/state/AppProvider";
 import type { ThemePreference } from "../../src/theme/tokens";
 import {
@@ -74,6 +75,52 @@ function ServerCard({ profile }: { profile: ServerProfile }) {
     }
   };
 
+  /**
+   * Signing out or removing a server deletes the local replica, including changes that have not
+   * reached the server. Warn first and offer to sync, or to discard on purpose.
+   */
+  const guardUnsynced = async (proceed: () => Promise<void>) => {
+    const count = await unsyncedCount(profile.id);
+    if (count === 0) return proceed();
+    const session = syncManager.active;
+    const canSync =
+      isSignedIn && session !== null && session.profileId === profile.id;
+    Alert.alert(
+      t("sync.unsynced.title"),
+      t(pluralKey(app.locale, "sync.unsynced.body", count), { count }),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        ...(canSync
+          ? [
+              {
+                text: t("sync.unsynced.syncFirst"),
+                onPress: () =>
+                  void run(async () => {
+                    const left = await session.engine.syncAndCount();
+                    if (left === 0) return proceed();
+                    setError(
+                      t(
+                        pluralKey(
+                          app.locale,
+                          "sync.unsynced.stillWaiting",
+                          left,
+                        ),
+                        { count: left },
+                      ),
+                    );
+                  }),
+              },
+            ]
+          : []),
+        {
+          text: t("sync.unsynced.discard"),
+          style: "destructive" as const,
+          onPress: () => void run(proceed),
+        },
+      ],
+    );
+  };
+
   const confirmRemove = () =>
     Alert.alert(
       t("settings.servers.remove"),
@@ -83,7 +130,8 @@ function ServerCard({ profile }: { profile: ServerProfile }) {
         {
           text: t("common.remove"),
           style: "destructive",
-          onPress: () => void run(() => app.removeProfile(profile.id)),
+          onPress: () =>
+            void run(() => guardUnsynced(() => app.removeProfile(profile.id))),
         },
       ],
     );
@@ -141,7 +189,9 @@ function ServerCard({ profile }: { profile: ServerProfile }) {
           <Button
             label={t("settings.signOut")}
             variant="secondary"
-            onPress={() => void run(() => app.logout(profile.id))}
+            onPress={() =>
+              void run(() => guardUnsynced(() => app.logout(profile.id)))
+            }
           />
         </>
       ) : (

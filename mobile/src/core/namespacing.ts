@@ -11,6 +11,7 @@ export const PROFILE_SCOPES = [
   "syncCursor",
   "catalog",
   "push",
+  "replica",
 ] as const;
 export type ProfileScope = (typeof PROFILE_SCOPES)[number];
 

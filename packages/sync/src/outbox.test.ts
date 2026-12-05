@@ -139,6 +139,15 @@ describe("Outbox", () => {
     expect(calls).toBe(1);
     expect(box.pendingCount).toBe(1);
   });
+
+  it("clear removes every entry from memory and storage", async () => {
+    const storage = new MemoryOutboxStorage();
+    const box = make(storage);
+    await box.enqueue({ entity: "item", entityId: itemId, op: "check" });
+    await box.clear();
+    expect(box.list()).toHaveLength(0);
+    expect(await storage.load()).toHaveLength(0);
+  });
 });
 
 describe("Outbox hardening", () => {
