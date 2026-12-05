@@ -47,3 +47,34 @@ describe("auth endpoints", () => {
     ]);
   });
 });
+
+describe("lists, items and activity endpoints", () => {
+  it("builds typed paths for list items, quick add and the activity cursor", async () => {
+    const seen: string[] = [];
+    const client = createOpenTrolleyApiClient({
+      baseUrl: "https://example.test",
+      fetch: async (request) => {
+        seen.push(
+          `${request.method} ${new URL(request.url).pathname}${new URL(request.url).search}`,
+        );
+        return Response.json({ items: [], events: [], nextCursor: null });
+      },
+    });
+    const listId = "11111111-1111-4111-8111-111111111111";
+    await client.GET("/api/v1/lists/{listId}/items", {
+      params: { path: { listId }, query: { status: "active" } },
+    });
+    await client.POST("/api/v1/lists/{listId}/quick-add", {
+      params: { path: { listId } },
+      body: { text: "2 kg apples", locale: "en" },
+    });
+    await client.GET("/api/v1/activity", {
+      params: { query: { limit: 10, cursor: "42" } },
+    });
+    expect(seen).toEqual([
+      `GET /api/v1/lists/${listId}/items?status=active`,
+      `POST /api/v1/lists/${listId}/quick-add`,
+      "GET /api/v1/activity?limit=10&cursor=42",
+    ]);
+  });
+});

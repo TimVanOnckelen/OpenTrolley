@@ -255,6 +255,1240 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/lists:
+    get:
+      operationId: listLists
+      summary: List household lists
+      tags:
+        - lists
+      description: All members see the same lists in the same order (rank, then id). `status` filters active, archived or deleted (tombstoned) lists.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - active
+              - archived
+              - deleted
+              - all
+            default: active
+      responses:
+        "200":
+          description: Lists in display order, with item counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListOverview"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createList
+      summary: Create a list (editor+)
+      tags:
+        - lists
+      description: Appends to the end unless `rank`, `beforeId` or `afterId` is given. A client-generated `id` makes retries safe (`id_exists` on reuse).
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateListRequest"
+      responses:
+        "201":
+          description: The new list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/List"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/lists/{id}:
+    get:
+      operationId: getList
+      summary: Read a list (including archived or deleted ones)
+      tags:
+        - lists
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The list with item counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShoppingList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: renameList
+      summary: Rename a list (editor+)
+      tags:
+        - lists
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameListRequest"
+      responses:
+        "200":
+          description: The updated list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShoppingList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      operationId: deleteList
+      summary: Delete a list into a recoverable tombstone (editor+)
+      tags:
+        - lists
+      description: "Soft delete: items and history are kept and the list can be restored until retention cleanup removes it. Repeating the call is a no-op."
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The tombstoned list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShoppingList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/lists/{id}/move:
+    post:
+      operationId: moveList
+      summary: Reorder a list (editor+)
+      tags:
+        - lists
+      description: Computes one new rank; siblings are not rewritten. With tied neighbours the list lands after the tied group.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Placement"
+      responses:
+        "200":
+          description: The updated list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShoppingList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/lists/{id}/archive:
+    post:
+      operationId: archiveList
+      summary: Archive a list (editor+)
+      tags:
+        - lists
+      description: "Idempotent: repeating the transition changes nothing."
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The updated list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShoppingList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/lists/{id}/unarchive:
+    post:
+      operationId: unarchiveList
+      summary: Return an archived list to the active view (editor+)
+      tags:
+        - lists
+      description: "Idempotent: repeating the transition changes nothing."
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The updated list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShoppingList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/lists/{id}/restore:
+    post:
+      operationId: restoreList
+      summary: Restore a deleted list (editor+)
+      tags:
+        - lists
+      description: "Idempotent: repeating the transition changes nothing."
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The updated list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShoppingList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/lists/{id}/category-order:
+    get:
+      operationId: getListCategoryOrder
+      summary: Effective category order of a list
+      tags:
+        - categories
+      description: Household default ranks overlaid with this list's overrides, sorted by (rank, id).
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: locale
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Locale"
+      responses:
+        "200":
+          description: Ordered categories.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListCategoryOrder"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: resetListCategoryOrder
+      summary: Reset all category overrides of a list (editor+)
+      tags:
+        - categories
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Overrides removed.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/lists/{id}/category-order/{categoryId}:
+    put:
+      operationId: setListCategoryOrder
+      summary: Override a category's position in one list (editor+)
+      tags:
+        - categories
+      description: Creates or updates one override row; household defaults and other lists are untouched. Allowed on archived lists.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: categoryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Placement"
+      responses:
+        "200":
+          description: The new effective order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListCategoryOrder"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: resetListCategory
+      summary: Remove one category override (editor+)
+      tags:
+        - categories
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: categoryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Override removed.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/lists/{listId}/items:
+    get:
+      operationId: listItems
+      summary: List the items of a list
+      tags:
+        - items
+      description: "`all` = active items by rank then completed items by most recent completion. `deleted` returns tombstones (newest first) for undo."
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: listId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - active
+              - checked
+              - deleted
+              - all
+            default: all
+      responses:
+        "200":
+          description: Items.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: createItem
+      summary: Add an item (editor+)
+      tags:
+        - items
+      description: "Equivalent-active-item handling is controlled by `onDuplicate` (default `ask`). Same unit: `merge` adds quantities (a missing quantity counts as 1 piece). Different units never combine: 409 `equivalent_item_unit_mismatch`, retry with `duplicate`. `ask` answers 409 `equivalent_item_exists` with the existing item and the allowed options."
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: listId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateItemRequest"
+      responses:
+        "200":
+          description: Merged into an existing item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateItemResponse"
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateItemResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/lists/{listId}/quick-add:
+    post:
+      operationId: quickAddItem
+      summary: Parse and add an item from free text (editor+)
+      tags:
+        - items
+      description: Parses English/Dutch text such as `2 kg apples` or `6 x eieren`, links a confident catalog match and keeps the original text. Duplicate handling matches `createItem`.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: listId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuickAddRequest"
+      responses:
+        "200":
+          description: Merged into an existing item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuickAddResponse"
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuickAddResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/lists/{listId}/items/clear-completed:
+    post:
+      operationId: clearCompletedItems
+      summary: Delete all completed items of a list (editor+)
+      tags:
+        - items
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: listId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Cleared items (tombstoned; restorable).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClearCompletedResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/items/{id}:
+    get:
+      operationId: getItem
+      summary: Read an item (including deleted ones)
+      tags:
+        - items
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updateItem
+      summary: Edit an item (editor+)
+      tags:
+        - items
+      description: Only provided fields change; `null` clears nullable fields. Optional `expectedVersion` rejects stale edits with 409 `version_conflict`.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateItemRequest"
+      responses:
+        "200":
+          description: The updated item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      operationId: deleteItem
+      summary: Delete an item into a recoverable tombstone (editor+)
+      tags:
+        - items
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The tombstoned item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/items/{id}/move:
+    post:
+      operationId: moveItem
+      summary: Reorder an item within its list (editor+)
+      tags:
+        - items
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Placement"
+      responses:
+        "200":
+          description: The updated item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/items/{id}/check:
+    post:
+      operationId: checkItem
+      summary: Mark an item completed (editor+)
+      tags:
+        - items
+      description: Idempotent.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The updated item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/items/{id}/uncheck:
+    post:
+      operationId: uncheckItem
+      summary: Return a completed item to the active list (editor+)
+      tags:
+        - items
+      description: Idempotent.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The updated item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/items/{id}/restore:
+    post:
+      operationId: restoreItem
+      summary: Restore a deleted item (editor+)
+      tags:
+        - items
+      description: Idempotent.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The updated item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/suggestions:
+    get:
+      operationId: getSuggestions
+      summary: Ranked item suggestions
+      tags:
+        - items
+      description: Combines catalog names/aliases (typo tolerant, localized by `locale`), the caller's personal favorites and household recents/frequency. Score = match score + 20 favorite + up to 12 frequency + up to 3 recency; ties break by name then key. An empty `q` returns favorites and recents only. `activeItemId` flags an equivalent active item on `listId`.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+        - name: locale
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Locale"
+        - name: listId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 25
+            default: 10
+      responses:
+        "200":
+          description: Suggestions, best first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuggestionList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/favorites:
+    get:
+      operationId: listFavorites
+      summary: The caller's personal favorites
+      tags:
+        - items
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Favorites by name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FavoriteList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: addFavorite
+      summary: Favorite a catalog or custom item (any role)
+      tags:
+        - items
+      description: Idempotent per user and item identity.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddFavoriteRequest"
+      responses:
+        "201":
+          description: The favorite.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Favorite"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/favorites/{id}:
+    delete:
+      operationId: removeFavorite
+      summary: Remove one of the caller's favorites
+      tags:
+        - items
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Removed (or did not exist).
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/recents:
+    delete:
+      operationId: clearRecents
+      summary: Clear learned household recents (admin+)
+      tags:
+        - items
+      description: Does not touch list items or favorites.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Number of cleared aggregates.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClearedRecents"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/categories:
+    get:
+      operationId: listCategories
+      summary: Household categories in default order
+      tags:
+        - categories
+      description: "Seeded from the catalog on first use. Includes hidden categories (`hidden: true`)."
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: locale
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Locale"
+      responses:
+        "200":
+          description: Categories.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createCategory
+      summary: Create a custom category (admin+)
+      tags:
+        - categories
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCategoryRequest"
+      responses:
+        "201":
+          description: The category.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/categories/{id}:
+    patch:
+      operationId: updateCategory
+      summary: Change label, icon or visibility (admin+)
+      tags:
+        - categories
+      description: "`label: null` restores the localized catalog label of built-in categories. The `other` category cannot be hidden."
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCategoryRequest"
+      responses:
+        "200":
+          description: The category.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      operationId: deleteCategory
+      summary: Delete a custom category (admin+)
+      tags:
+        - categories
+      description: Items in the category move to `other`; list overrides are dropped. Built-in categories cannot be deleted (409 `category_protected`); hide them instead.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The tombstoned category.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletedCategory"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/categories/{id}/move:
+    post:
+      operationId: moveCategory
+      summary: Change a category's household default position (admin+)
+      tags:
+        - categories
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Placement"
+      responses:
+        "200":
+          description: The category.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/activity:
+    get:
+      operationId: listActivity
+      summary: Household activity feed, newest first
+      tags:
+        - activity
+      description: Ordered by the monotonic `serverSeq`, never client clocks. Pass `nextCursor` as `cursor` for the next page. Every member may read it; summaries never contain notes.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^[0-9]{1,18}$
+        - name: listId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: targetType
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - list
+              - item
+              - category
+      responses:
+        "200":
+          description: A page of events.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityPage"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 components:
   securitySchemes:
     cookieAuth:
@@ -574,3 +1808,816 @@ components:
         revoked:
           type: integer
           minimum: 0
+    Locale:
+      type: string
+      enum:
+        - en
+        - nl
+      description: Default `en`.
+    Placement:
+      type: object
+      properties:
+        rank:
+          type: string
+          description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+        beforeId:
+          type: string
+          format: uuid
+        afterId:
+          type: string
+          format: uuid
+      additionalProperties: false
+      required: []
+      description: "Where to put the entity among its siblings (at most one of the three). Default: the end."
+    List:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        rank:
+          type: string
+          description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+        archivedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        deletedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        createdBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+        serverSeq:
+          type: string
+          pattern: ^[0-9]+$
+          description: int64 household sequence as a decimal string
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - rank
+        - archivedAt
+        - deletedAt
+        - createdBy
+        - createdAt
+        - updatedAt
+        - version
+        - serverSeq
+      description: A shopping list. `serverSeq`, `version` and `deletedAt` are sync groundwork.
+    ShoppingList:
+      allOf:
+        - $ref: "#/components/schemas/List"
+        - type: object
+          properties:
+            itemCount:
+              type: integer
+            checkedCount:
+              type: integer
+          required: []
+      description: A list; `itemCount`/`checkedCount` count non-deleted items when present.
+    ListOverview:
+      type: object
+      properties:
+        lists:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShoppingList"
+      additionalProperties: false
+      required:
+        - lists
+    CreateListRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        rank:
+          type: string
+          description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+        beforeId:
+          type: string
+          format: uuid
+        afterId:
+          type: string
+          format: uuid
+      additionalProperties: false
+      required:
+        - name
+    RenameListRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        expectedVersion:
+          type: integer
+          minimum: 1
+      additionalProperties: false
+      required:
+        - name
+    Item:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        listId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        catalogId:
+          type:
+            - string
+            - "null"
+        originalText:
+          type:
+            - string
+            - "null"
+        iconKey:
+          type:
+            - string
+            - "null"
+        quantity:
+          type:
+            - string
+            - "null"
+          description: Decimal string without trailing zeros.
+        unit:
+          type:
+            - string
+            - "null"
+        note:
+          type:
+            - string
+            - "null"
+        categoryId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        effectiveCategoryId:
+          type: string
+          format: uuid
+          description: "Category to display: the stored one unless it is hidden/deleted/unset, then the `other` category."
+        checked:
+          type: boolean
+        checkedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        checkedBy:
+          oneOf:
+            - type: object
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+              additionalProperties: false
+              required:
+                - id
+                - name
+            - type: "null"
+        rank:
+          type: string
+          description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+        createdBy:
+          oneOf:
+            - type: object
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+              additionalProperties: false
+              required:
+                - id
+                - name
+            - type: "null"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        deletedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        version:
+          type: integer
+        serverSeq:
+          type: string
+          pattern: ^[0-9]+$
+          description: int64 household sequence as a decimal string
+      additionalProperties: false
+      required:
+        - id
+        - listId
+        - name
+        - catalogId
+        - originalText
+        - iconKey
+        - quantity
+        - unit
+        - note
+        - categoryId
+        - effectiveCategoryId
+        - checked
+        - checkedAt
+        - checkedBy
+        - rank
+        - createdBy
+        - createdAt
+        - updatedAt
+        - deletedAt
+        - version
+        - serverSeq
+    ItemList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Item"
+      additionalProperties: false
+      required:
+        - items
+    CreateItemRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        catalogId:
+          type:
+            - string
+            - "null"
+          pattern: ^[a-z0-9][a-z0-9-]{0,99}$
+        originalText:
+          type:
+            - string
+            - "null"
+          maxLength: 300
+        iconKey:
+          type:
+            - string
+            - "null"
+        quantity:
+          oneOf:
+            - type: string
+              pattern: ^[0-9]{1,6}(\.[0-9]{1,6})?$
+              description: Decimal string, > 0 and <= 100000. A comma is accepted as separator on input.
+            - type: "null"
+        unit:
+          type:
+            - string
+            - "null"
+        note:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
+        categoryId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        onDuplicate:
+          type: string
+          enum:
+            - ask
+            - merge
+            - duplicate
+          description: Default `ask`.
+        rank:
+          type: string
+          description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+        beforeId:
+          type: string
+          format: uuid
+        afterId:
+          type: string
+          format: uuid
+      additionalProperties: false
+      required:
+        - name
+    CreateItemResponse:
+      type: object
+      properties:
+        item:
+          $ref: "#/components/schemas/Item"
+        merged:
+          type: boolean
+      additionalProperties: false
+      required:
+        - item
+        - merged
+    UpdateItemRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        catalogId:
+          type:
+            - string
+            - "null"
+        iconKey:
+          type:
+            - string
+            - "null"
+        quantity:
+          oneOf:
+            - type: string
+              pattern: ^[0-9]{1,6}(\.[0-9]{1,6})?$
+              description: Decimal string, > 0 and <= 100000. A comma is accepted as separator on input.
+            - type: "null"
+        unit:
+          type:
+            - string
+            - "null"
+        note:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
+        categoryId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        expectedVersion:
+          type: integer
+          minimum: 1
+      additionalProperties: false
+      required: []
+    QuickAddRequest:
+      type: object
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 300
+        locale:
+          $ref: "#/components/schemas/Locale"
+        onDuplicate:
+          type: string
+          enum:
+            - ask
+            - merge
+            - duplicate
+          description: Default `ask`.
+        categoryId:
+          type: string
+          format: uuid
+      additionalProperties: false
+      required:
+        - text
+    QuickAddResponse:
+      type: object
+      properties:
+        item:
+          $ref: "#/components/schemas/Item"
+        merged:
+          type: boolean
+        catalogId:
+          type:
+            - string
+            - "null"
+        parsed:
+          type: object
+          properties:
+            quantity:
+              type:
+                - string
+                - "null"
+            unit:
+              type:
+                - string
+                - "null"
+            name:
+              type: string
+          additionalProperties: false
+          required:
+            - quantity
+            - unit
+            - name
+      additionalProperties: false
+      required:
+        - item
+        - merged
+        - catalogId
+        - parsed
+    ClearCompletedResponse:
+      type: object
+      properties:
+        cleared:
+          type: integer
+        itemIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+      additionalProperties: false
+      required:
+        - cleared
+        - itemIds
+    Suggestion:
+      type: object
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+        catalogId:
+          type:
+            - string
+            - "null"
+        iconKey:
+          type:
+            - string
+            - "null"
+        categoryId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        unit:
+          type:
+            - string
+            - "null"
+        isFavorite:
+          type: boolean
+        recentCount:
+          type: integer
+        matchedAlias:
+          type: boolean
+        activeItemId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        score:
+          type: number
+      additionalProperties: false
+      required:
+        - key
+        - name
+        - catalogId
+        - iconKey
+        - categoryId
+        - unit
+        - isFavorite
+        - recentCount
+        - matchedAlias
+        - activeItemId
+        - score
+    SuggestionList:
+      type: object
+      properties:
+        suggestions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Suggestion"
+      additionalProperties: false
+      required:
+        - suggestions
+    AddFavoriteRequest:
+      type: object
+      properties:
+        catalogId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{0,99}$
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        unit:
+          type: string
+          description: Stable catalog unit key.
+        categoryId:
+          type: string
+          format: uuid
+        iconKey:
+          type: string
+      additionalProperties: false
+      required:
+        - name
+    Favorite:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        catalogId:
+          type:
+            - string
+            - "null"
+        name:
+          type: string
+        unit:
+          type:
+            - string
+            - "null"
+        categoryId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        iconKey:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+      required:
+        - id
+        - catalogId
+        - name
+        - unit
+        - categoryId
+        - iconKey
+        - createdAt
+    FavoriteList:
+      type: object
+      properties:
+        favorites:
+          type: array
+          items:
+            $ref: "#/components/schemas/Favorite"
+      additionalProperties: false
+      required:
+        - favorites
+    ClearedRecents:
+      type: object
+      properties:
+        cleared:
+          type: integer
+      additionalProperties: false
+      required:
+        - cleared
+    Category:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        catalogKey:
+          type:
+            - string
+            - "null"
+        label:
+          type:
+            - string
+            - "null"
+          description: Custom/overridden label; null uses the localized catalog label.
+        defaultLabel:
+          oneOf:
+            - type: object
+              properties:
+                en:
+                  type: string
+                nl:
+                  type: string
+              additionalProperties: false
+              required:
+                - en
+                - nl
+            - type: "null"
+        name:
+          type: string
+          description: Resolved display name for the requested locale.
+        iconKey:
+          type: string
+        hidden:
+          type: boolean
+        rank:
+          type: string
+          description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+        version:
+          type: integer
+        serverSeq:
+          type: string
+          pattern: ^[0-9]+$
+          description: int64 household sequence as a decimal string
+      additionalProperties: false
+      required:
+        - id
+        - catalogKey
+        - label
+        - defaultLabel
+        - name
+        - iconKey
+        - hidden
+        - rank
+        - version
+        - serverSeq
+    CategoryList:
+      type: object
+      properties:
+        categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/Category"
+      additionalProperties: false
+      required:
+        - categories
+    CreateCategoryRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+          minLength: 1
+          maxLength: 60
+        iconKey:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{0,63}$
+        hidden:
+          type: boolean
+        rank:
+          type: string
+          description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+        beforeId:
+          type: string
+          format: uuid
+        afterId:
+          type: string
+          format: uuid
+      additionalProperties: false
+      required:
+        - label
+    UpdateCategoryRequest:
+      type: object
+      properties:
+        label:
+          type:
+            - string
+            - "null"
+          minLength: 1
+          maxLength: 60
+        iconKey:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{0,63}$
+        hidden:
+          type: boolean
+        expectedVersion:
+          type: integer
+          minimum: 1
+      additionalProperties: false
+      required: []
+    DeletedCategory:
+      type: object
+      properties:
+        category:
+          $ref: "#/components/schemas/Category"
+        reassignedItems:
+          type: integer
+      additionalProperties: false
+      required:
+        - category
+        - reassignedItems
+    ListCategoryOrder:
+      type: object
+      properties:
+        categories:
+          type: array
+          items:
+            type: object
+            properties:
+              categoryId:
+                type: string
+                format: uuid
+              rank:
+                type: string
+                description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+              defaultRank:
+                type: string
+                description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+              overridden:
+                type: boolean
+              hidden:
+                type: boolean
+              category:
+                $ref: "#/components/schemas/Category"
+            additionalProperties: false
+            required:
+              - categoryId
+              - rank
+              - defaultRank
+              - overridden
+              - hidden
+      additionalProperties: false
+      required:
+        - categories
+    ActivityEvent:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        serverSeq:
+          type: string
+          pattern: ^[0-9]+$
+          description: int64 household sequence as a decimal string
+        createdAt:
+          type: string
+          format: date-time
+        action:
+          type: string
+          description: e.g. list.created, item.checked, items.cleared, category.updated
+        targetType:
+          type: string
+          enum:
+            - list
+            - item
+            - category
+        targetId:
+          type: string
+          format: uuid
+        listId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        actor:
+          type: object
+          properties:
+            id:
+              type:
+                - string
+                - "null"
+              format: uuid
+            name:
+              type: string
+              description: Display-name snapshot; survives member removal.
+          additionalProperties: false
+          required:
+            - id
+            - name
+        summary:
+          type: object
+          additionalProperties: true
+          description: Non-sensitive metadata (names, quantities, changed field names); never notes.
+      additionalProperties: false
+      required:
+        - id
+        - serverSeq
+        - createdAt
+        - action
+        - targetType
+        - targetId
+        - listId
+        - actor
+        - summary
+    ActivityPage:
+      type: object
+      properties:
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActivityEvent"
+        nextCursor:
+          type:
+            - string
+            - "null"
+      additionalProperties: false
+      required:
+        - events
+        - nextCursor

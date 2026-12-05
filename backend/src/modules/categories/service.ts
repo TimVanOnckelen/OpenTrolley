@@ -373,7 +373,6 @@ export async function effectiveCategoryOrder(
     .map((c) => {
       const override = byCategory.get(c.id);
       return {
-        id: c.id,
         categoryId: c.id,
         rank: override?.rank ?? c.rank,
         defaultRank: c.rank,
@@ -381,8 +380,12 @@ export async function effectiveCategoryOrder(
         hidden: c.hidden,
       };
     })
-    .sort(compareRanked)
-    .map(({ id: _id, ...rest }) => rest);
+    .sort((a, b) =>
+      compareRanked(
+        { id: a.categoryId, rank: a.rank },
+        { id: b.categoryId, rank: b.rank },
+      ),
+    );
 }
 
 export async function setListCategoryOrder(

@@ -1,5 +1,5 @@
 import { PrismaClient, type Role } from "@prisma/client";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, LightMyRequestResponse } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { hashPassword } from "../modules/auth/password.js";
@@ -20,7 +20,7 @@ type Member = {
     method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
     url: string,
     payload?: unknown,
-  ) => ReturnType<FastifyInstance["inject"]>;
+  ) => Promise<LightMyRequestResponse>;
 };
 
 describe.skipIf(!TEST_DATABASE_URL)(
@@ -1382,7 +1382,7 @@ describe.skipIf(!TEST_DATABASE_URL)(
 
       it("keeps ordering deterministic when category ranks tie", async () => {
         const list = await createList(editor, "A");
-        const [x, y, z] = (await categories()).slice(0, 3) as [
+        const [x, y, z] = (await categories()).slice(0, 3) as unknown as [
           { id: string },
           { id: string },
           { id: string },

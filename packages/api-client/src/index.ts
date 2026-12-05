@@ -16,3 +16,17 @@ export type LoginRequest = Schemas["LoginRequest"];
 export type AuthResponse = Schemas["AuthResponse"];
 export type TokenPair = Schemas["TokenPair"];
 export type SessionInfo = Schemas["SessionInfo"];
+
+export type ShoppingList = Schemas["ShoppingList"];
+export type Placement = Schemas["Placement"];
+export type Item = Schemas["Item"];
+export type CreateItemRequest = Schemas["CreateItemRequest"];
+export type CreateItemResponse = Schemas["CreateItemResponse"];
+export type QuickAddRequest = Schemas["QuickAddRequest"];
+export type QuickAddResponse = Schemas["QuickAddResponse"];
+export type Suggestion = Schemas["Suggestion"];
+export type Favorite = Schemas["Favorite"];
+export type Category = Schemas["Category"];
+export type ListCategoryOrder = Schemas["ListCategoryOrder"];
+export type ActivityEvent = Schemas["ActivityEvent"];
+export type ActivityPage = Schemas["ActivityPage"];
