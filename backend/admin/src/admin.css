@@ -113,3 +113,10 @@ a {
   max-width: 40rem;
   margin: 4rem auto;
 }
+.ot-field + .ot-field {
+  margin-top: var(--ot-space-3);
+}
+.status-grid + h2,
+.card-list + h2 {
+  margin-top: var(--ot-space-6);
+}

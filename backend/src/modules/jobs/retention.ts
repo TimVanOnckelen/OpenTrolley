@@ -49,14 +49,16 @@ export async function runRetention(
     distinct: ["householdId"],
     select: { householdId: true },
   });
+  const BATCH = 500;
   for (const { householdId } of completedHouseholds) {
-    counts.completedItemsTombstoned! += await mutate(
-      prisma,
-      householdId,
-      async (tx) => {
+    // Bounded transactions: a large backlog is processed in batches so no
+    // single transaction holds the household lock for long.
+    for (;;) {
+      const done = await mutate(prisma, householdId, async (tx) => {
         const items = await tx.shoppingItem.findMany({
           where: { ...completedWhere, householdId },
           orderBy: { id: "asc" },
+          take: BATCH,
           select: { id: true },
         });
         for (const { id } of items) {
@@ -70,8 +72,10 @@ export async function runRetention(
           });
         }
         return items.length;
-      },
-    );
+      });
+      counts.completedItemsTombstoned! += done;
+      if (done < BATCH) break;
+    }
   }
 
   // 2. Activity.
