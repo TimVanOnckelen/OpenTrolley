@@ -12,6 +12,7 @@
     "test": "vitest run --dir src"
   },
   "dependencies": {
+    "@opentrolley/api-client": "*",
     "@opentrolley/design-tokens": "*",
     "@opentrolley/ui": "*",
     "react": "^19.3.1",

@@ -9,6 +9,10 @@ import { buildLoggerOptions } from "./logging.js";
 import { activityRoutes } from "./modules/activity/routes.js";
 import { authRoutes } from "./modules/auth/routes.js";
 import { categoryRoutes } from "./modules/categories/routes.js";
+import { invitationRoutes } from "./modules/invitations/routes.js";
+import { memberRoutes } from "./modules/members/routes.js";
+import { oidcRoutes } from "./modules/oidc/routes.js";
+import { recoveryRoutes } from "./modules/recovery/routes.js";
 import { healthRoutes } from "./modules/health/routes.js";
 import { itemRoutes } from "./modules/items/routes.js";
 import { listRoutes } from "./modules/lists/routes.js";
@@ -20,15 +24,23 @@ export type BuildAppOptions = {
   config: Config;
   /** Defaults to the config's log level; tests pass `false`. */
   logger?: boolean;
+  /** Tests capture structured logs here to assert secrets are redacted. */
+  logStream?: NodeJS.WritableStream;
 };
 
 export async function buildApp({
   config,
   logger,
+  logStream,
 }: BuildAppOptions): Promise<FastifyInstance> {
   const hops = config.trustProxy;
   const app: FastifyInstance = Fastify({
-    logger: logger === false ? false : buildLoggerOptions(config.logLevel),
+    logger:
+      logger === false
+        ? false
+        : logStream
+          ? { ...buildLoggerOptions(config.logLevel), stream: logStream }
+          : buildLoggerOptions(config.logLevel),
     // A number means "trust this many proxy hops"; lists are IPs/CIDRs.
     trustProxy:
       typeof hops === "number"
@@ -117,6 +129,10 @@ export async function buildApp({
   await app.register(itemRoutes);
   await app.register(categoryRoutes);
   await app.register(activityRoutes);
+  await app.register(invitationRoutes);
+  await app.register(memberRoutes);
+  await app.register(recoveryRoutes);
+  await app.register(oidcRoutes);
   await registerStatic(app, config);
 
   return app;

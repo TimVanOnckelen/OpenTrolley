@@ -9,13 +9,12 @@ import {
 } from "react-router";
 
 import { useI18n } from "./i18n/index.js";
+import { InvitePage, LoginPage, RecoverPage, SetupPage } from "./auth-pages.js";
 import {
   ListDetailPage,
   ListsPage,
-  LoginPage,
   NotFoundPage,
   SettingsPage,
-  SetupPage,
 } from "./pages.js";
 
 function ShellLayout() {
@@ -69,6 +68,8 @@ export function App() {
         <Route path="/" element={<Navigate to="/lists" replace />} />
         <Route path="/setup" element={<SetupPage />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/invite/:token" element={<InvitePage />} />
+        <Route path="/recover/:token" element={<RecoverPage />} />
         <Route element={<ShellLayout />}>
           <Route path="/lists" element={<ListsPage />} />
           <Route path="/lists/:id" element={<ListDetailPage />} />
