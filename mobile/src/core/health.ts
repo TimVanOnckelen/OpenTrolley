@@ -26,10 +26,9 @@ export function parseApiMajor(value: unknown): number | null {
 }
 
 /**
- * Probes `GET /api/v1/health`. The health body must be `{ status: "ok" }`.
- * Optional `apiVersion` (string/number) and `version` fields enable the
- * compatibility check; servers that omit `apiVersion` are assumed compatible
- * because the `/api/v1` prefix already pins the major version.
+ * Probes `GET /api/v1/health`. The body must be `{ status: "ok", apiVersion }`.
+ * `apiVersion` (major, e.g. "1") is required and checked against
+ * SUPPORTED_API_MAJORS; `version` is optional informational data.
  */
 export async function probeServer(
   baseUrl: string,
@@ -41,6 +40,8 @@ export async function probeServer(
   const doFetch: FetchLike = options.fetch ?? ((req) => fetch(req));
   const client = createOpenTrolleyApiClient({
     baseUrl,
+    // Never follow redirects to another origin/scheme during discovery.
+    redirect: "error",
     // Race against the abort signal as well, so a fetch that ignores abort still times out.
     fetch: (req) =>
       Promise.race([
@@ -66,21 +67,20 @@ export async function probeServer(
     if (!data || data.status !== "ok") {
       return { ok: false, error: "not_opentrolley", status: response.status };
     }
-    const extra = data as Record<string, unknown>;
-    const rawApi = extra["apiVersion"];
-    if (rawApi !== undefined) {
-      const major = parseApiMajor(rawApi);
-      if (major === null || !SUPPORTED_API_MAJORS.includes(major)) {
-        return { ok: false, error: "incompatible", apiVersion: String(rawApi) };
-      }
+    // `apiVersion` is part of the contract; a bare `{status:"ok"}` is some other service.
+    const rawApi: unknown = (data as { apiVersion?: unknown }).apiVersion;
+    if (rawApi === undefined) {
+      return { ok: false, error: "not_opentrolley", status: response.status };
     }
+    const major = parseApiMajor(rawApi);
+    if (major === null || !SUPPORTED_API_MAJORS.includes(major)) {
+      return { ok: false, error: "incompatible", apiVersion: String(rawApi) };
+    }
+    const version = (data as { version?: unknown }).version;
     return {
       ok: true,
-      apiVersion: rawApi === undefined ? null : String(rawApi),
-      serverVersion:
-        typeof extra["version"] === "string"
-          ? (extra["version"] as string)
-          : null,
+      apiVersion: String(rawApi),
+      serverVersion: typeof version === "string" ? version : null,
     };
   } catch (err) {
     if (controller.signal.aborted) return { ok: false, error: "timeout" };

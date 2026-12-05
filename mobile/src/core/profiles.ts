@@ -1,10 +1,11 @@
 import {
+  assertProfileId,
   createProfileStorage,
   wipeProfileSecrets,
   type KeyValueStore,
   type SecretStore,
 } from "./namespacing";
-import { MAX_NAME_LENGTH } from "./qr";
+import { sanitizeName } from "./qr";
 import { normalizeServerUrl, type UrlErrorCode } from "./url";
 
 export interface ServerProfile {
@@ -53,7 +54,20 @@ function defaultName(url: string): string {
 }
 
 function cleanName(name: string): string {
-  return name.trim().slice(0, MAX_NAME_LENGTH);
+  return sanitizeName(name);
+}
+
+function isValidProfile(p: unknown): p is ServerProfile {
+  if (typeof p !== "object" || p === null) return false;
+  const v = p as Record<string, unknown>;
+  if (typeof v["id"] !== "string" || typeof v["url"] !== "string") return false;
+  if (typeof v["name"] !== "string") return false;
+  try {
+    assertProfileId(v["id"]);
+  } catch {
+    return false;
+  }
+  return normalizeServerUrl(v["url"]).ok;
 }
 
 export class ProfileStore {
@@ -72,7 +86,12 @@ export class ProfileStore {
       try {
         const parsed = JSON.parse(raw) as PersistedProfiles;
         if (parsed.version === 1 && Array.isArray(parsed.profiles)) {
-          this.state = parsed;
+          // Never trust persisted data: drop malformed entries (ids become storage keys).
+          const profiles = parsed.profiles.filter(isValidProfile);
+          const activeId = profiles.some((p) => p.id === parsed.activeId)
+            ? parsed.activeId
+            : (profiles[0]?.id ?? null);
+          this.state = { version: 1, activeId, profiles };
         }
       } catch {
         /* corrupt store: start empty rather than crash on launch */

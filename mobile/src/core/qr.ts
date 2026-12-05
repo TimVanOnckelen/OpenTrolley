@@ -13,6 +13,14 @@ const ALLOWED_PARAMS = new Set(["url", "name"]);
 const SECRET_HINT =
   /token|secret|pass|pwd|key|code|invite|credential|session|auth|bearer|jwt/i;
 
+/** Strips control and bidi-override characters, then trims and truncates a display name. */
+export function sanitizeName(name: string): string {
+  return name
+    .replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, "")
+    .trim()
+    .slice(0, MAX_NAME_LENGTH);
+}
+
 export type QrErrorCode =
   | "not_opentrolley"
   | "malformed"
@@ -76,7 +84,7 @@ export function parseSetupQr(data: string): QrResult {
     /* normalizeServerUrl already validated */
   }
 
-  const name = params.get("name")?.trim().slice(0, MAX_NAME_LENGTH);
+  const name = sanitizeName(params.get("name") ?? "");
   return {
     ok: true,
     url: normalized.url,

@@ -14,11 +14,11 @@ describe("probeServer", () => {
   it("accepts a healthy server, with or without version info", async () => {
     expect(
       await probeServer("https://t.example.com", {
-        fetch: json({ status: "ok" }),
+        fetch: json({ status: "ok", apiVersion: "1" }),
       }),
     ).toEqual({
       ok: true,
-      apiVersion: null,
+      apiVersion: "1",
       serverVersion: null,
     });
     expect(
@@ -33,7 +33,7 @@ describe("probeServer", () => {
     await probeServer("https://t.example.com/sub", {
       fetch: async (r) => {
         url = r.url;
-        return json({ status: "ok" })();
+        return json({ status: "ok", apiVersion: "1" })();
       },
     });
     expect(url).toBe("https://t.example.com/sub/api/v1/health");
@@ -50,6 +50,14 @@ describe("probeServer", () => {
         fetch: json({ status: "ok", apiVersion: "banana" }),
       }),
     ).toMatchObject({ ok: false, error: "incompatible" });
+  });
+
+  it("rejects a bare {status:ok} without apiVersion as another service", async () => {
+    expect(
+      await probeServer("https://t.example.com", {
+        fetch: json({ status: "ok" }),
+      }),
+    ).toMatchObject({ ok: false, error: "not_opentrolley" });
   });
 
   it("distinguishes unreachable, timeout, wrong service and server errors", async () => {

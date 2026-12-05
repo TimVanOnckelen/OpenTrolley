@@ -1,33 +1,16 @@
 import { secretKey, type SecretStore } from "./namespacing";
+import type {
+  AuthResponse,
+  SessionInfo,
+  TokenPair,
+} from "@opentrolley/api-client";
 
 /**
- * Mobile auth contract (bearer access token + rotating refresh token).
- * Mirrors the backend auth endpoints; see docs/mobile.md.
+ * Mobile auth contract (bearer access token + rotating refresh token), taken from
+ * the generated `@opentrolley/api-client` types. The refresh token is single-use:
+ * replaying an already rotated token revokes the whole server session.
  */
-export interface TokenPair {
-  accessToken: string;
-  refreshToken: string;
-  /** Access token lifetime in seconds. */
-  expiresIn: number;
-}
-
-export interface AuthUser {
-  id: string;
-  email: string;
-  displayName?: string;
-}
-
-export interface LoginResult extends TokenPair {
-  user?: AuthUser;
-}
-
-export interface SessionInfo {
-  id: string;
-  deviceName: string | null;
-  createdAt: string;
-  lastUsedAt: string | null;
-  current: boolean;
-}
+export type { AuthResponse, SessionInfo, TokenPair };
 
 export type AuthErrorCode =
   "invalid_credentials" | "rate_limited" | "network" | "server" | "signed_out";
@@ -103,6 +86,8 @@ export class TokenManager {
   private access: string | null = null;
   private expiresAt = 0;
   private inflight: Promise<string> | null = null;
+  /** Bumped on sign-out so an in-flight refresh can never resurrect wiped tokens. */
+  private epoch = 0;
   private readonly now: () => number;
   private readonly skewMs: number;
 
@@ -115,7 +100,9 @@ export class TokenManager {
   async setTokens(pair: TokenPair): Promise<void> {
     await this.opts.store.write(pair);
     this.access = pair.accessToken;
-    this.expiresAt = this.now() + pair.expiresIn * 1000;
+    const expires = Date.parse(pair.accessTokenExpiresAt);
+    // An unparseable expiry means "unknown": treat as already expired so we refresh next time.
+    this.expiresAt = Number.isNaN(expires) ? 0 : expires;
   }
 
   async readRefreshToken(): Promise<string | null> {
@@ -133,7 +120,18 @@ export class TokenManager {
     return this.refresh();
   }
 
-  /** Forces a refresh (e.g. after a 401). Concurrent callers share one request. */
+  /**
+   * Called after a 401 for a request sent with `usedToken`. If another caller already
+   * rotated the tokens in the meantime, reuses the new access token instead of
+   * rotating again.
+   */
+  async refreshAfterRejection(usedToken: string | null): Promise<string> {
+    if (this.access && usedToken && this.access !== usedToken && !this.inflight)
+      return this.access;
+    return this.refresh();
+  }
+
+  /** Forces a refresh. Concurrent callers share one request. */
   refresh(): Promise<string> {
     this.inflight ??= this.doRefresh().finally(() => {
       this.inflight = null;
@@ -142,6 +140,7 @@ export class TokenManager {
   }
 
   async signOutLocal(): Promise<void> {
+    this.epoch++;
     this.access = null;
     this.expiresAt = 0;
     await this.opts.store.clear();
@@ -149,14 +148,21 @@ export class TokenManager {
   }
 
   private async doRefresh(): Promise<string> {
+    const epoch = this.epoch;
     const { refresh } = await this.opts.store.read();
     if (!refresh) throw new AuthError("signed_out");
     try {
       const pair = await this.opts.transport.refresh(refresh);
+      // Signed out (logout/remove profile) while the request was in flight: drop the result.
+      if (epoch !== this.epoch) throw new AuthError("signed_out");
       await this.setTokens(pair);
       return pair.accessToken;
     } catch (err) {
-      if (err instanceof AuthError && err.code === "invalid_credentials") {
+      if (
+        err instanceof AuthError &&
+        err.code === "invalid_credentials" &&
+        epoch === this.epoch
+      ) {
         await this.signOutLocal();
         throw new AuthError("signed_out", err.status);
       }

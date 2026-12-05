@@ -52,6 +52,7 @@ describe.skipIf(!TEST_DATABASE_URL)("auth (integration, PostgreSQL)", () => {
       expect(json(await app.inject("/readyz"))).toEqual({ status: "ready" });
       expect(json(await app.inject("/api/v1/health"))).toEqual({
         status: "ok",
+        apiVersion: "1",
       });
     });
   });

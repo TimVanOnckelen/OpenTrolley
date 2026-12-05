@@ -8,7 +8,10 @@
     "allowJs": false,
     "baseUrl": ".",
     "paths": {
-      "@opentrolley/api-client": ["../packages/api-client/src/index.ts"]
+      "@opentrolley/api-client": ["../packages/api-client/src/index.ts"],
+      "@opentrolley/design-tokens/native": [
+        "../packages/design-tokens/src/native.ts"
+      ]
     }
   },
   "include": ["app", "src", "expo-env.d.ts", ".expo/types/**/*.ts"]

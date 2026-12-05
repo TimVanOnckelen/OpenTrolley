@@ -10,13 +10,27 @@ import {
 } from "./auth";
 import { memorySecrets } from "./testing";
 
+const T0 = Date.parse("2026-01-01T00:00:00Z");
 const pair = (n: number): TokenPair => ({
+  tokenType: "Bearer",
   accessToken: `access-${n}`,
   refreshToken: `refresh-${n}`,
-  expiresIn: 900,
+  accessTokenExpiresAt: new Date(T0 + 900_000).toISOString(),
+  refreshTokenExpiresAt: new Date(T0 + 30 * 86_400_000).toISOString(),
+});
+const authBody = (n: number) => ({
+  user: {
+    id: "u1",
+    email: "a@b.c",
+    displayName: "A",
+    householdId: null,
+    role: null,
+  },
+  session: { id: "s1", kind: "mobile", expiresAt: new Date(T0).toISOString() },
+  tokens: pair(n),
 });
 
-function setup(transport: RefreshTransport, start = 0) {
+function setup(transport: RefreshTransport, start = T0) {
   const secrets = memorySecrets();
   let now = start;
   const onSignedOut = vi.fn();
@@ -96,6 +110,33 @@ describe("TokenManager", () => {
     expect(await manager.isSignedIn()).toBe(false);
   });
 
+  it("does not resurrect tokens when signed out during an in-flight refresh", async () => {
+    let release!: () => void;
+    const { manager, secrets, advance } = setup({
+      refresh: async () => {
+        await new Promise<void>((r) => (release = r));
+        return pair(2);
+      },
+    });
+    await manager.setTokens(pair(1));
+    advance(900_000);
+    const pending = manager.getAccessToken();
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    await manager.signOutLocal();
+    release();
+    await expect(pending).rejects.toMatchObject({ code: "signed_out" });
+    expect(secrets.keys()).toEqual([]);
+  });
+
+  it("does not rotate again for a 401 caused by an already-replaced token", async () => {
+    const refresh = vi.fn(async () => pair(2));
+    const { manager } = setup({ refresh });
+    await manager.setTokens(pair(1));
+    expect(await manager.refreshAfterRejection("access-1")).toBe("access-2");
+    expect(await manager.refreshAfterRejection("access-1")).toBe("access-2");
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
   it("keeps tokens on transient failures", async () => {
     const { manager, advance } = setup({
       refresh: async () => {
@@ -132,14 +173,14 @@ describe("profile API + bearer middleware", () => {
           headers: { "content-type": "application/json" },
         });
       if (path === "/api/v1/auth/login") {
-        return json({ ...pair(1) });
+        return json(authBody(1));
       }
       if (path === "/api/v1/auth/refresh") {
         const body = (await req.json()) as { refreshToken: string };
         if (body.refreshToken !== "refresh-1")
           return json({ error: { code: "invalid_token" } }, 401);
         valid = "access-2";
-        return json(pair(2));
+        return json(authBody(2));
       }
       if (auth !== `Bearer ${valid}`)
         return json({ error: { code: "unauthorized" } }, 401);
@@ -148,9 +189,13 @@ describe("profile API + bearer middleware", () => {
           sessions: [
             {
               id: "s1",
+              kind: "mobile",
               deviceName: "Phone",
+              userAgent: null,
+              ipAddress: null,
               createdAt: "2026-01-01T00:00:00Z",
-              lastUsedAt: null,
+              lastUsedAt: "2026-01-01T00:00:00Z",
+              expiresAt: "2026-02-01T00:00:00Z",
               current: true,
             },
           ],
@@ -168,6 +213,7 @@ describe("profile API + bearer middleware", () => {
       const tokens = new TokenManager({
         store: new TokenStore(secrets, "profile-test1"),
         transport: { refresh: (rt) => transportHolder.t!.refresh(rt) },
+        now: () => T0,
       });
       const api = createProfileApi(
         "https://t.example.com",

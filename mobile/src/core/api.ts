@@ -1,64 +1,12 @@
+import type { AuthResponse, paths } from "@opentrolley/api-client";
 import createClient, { type Client, type Middleware } from "openapi-fetch";
 
 import {
   AuthError,
-  type LoginResult,
   type RefreshTransport,
   type SessionInfo,
   type TokenManager,
-  type TokenPair,
 } from "./auth";
-
-/**
- * Auth endpoints used by the mobile app. Declared locally until the generated
- * `@opentrolley/api-client` schema covers them; the shapes are documented in docs/mobile.md.
- */
-export interface MobileAuthPaths {
-  "/api/v1/auth/login": {
-    post: {
-      requestBody: {
-        content: {
-          "application/json": {
-            email: string;
-            password: string;
-            deviceName?: string;
-            client: "mobile";
-          };
-        };
-      };
-      responses: { 200: { content: { "application/json": LoginResult } } };
-    };
-  };
-  "/api/v1/auth/refresh": {
-    post: {
-      requestBody: {
-        content: { "application/json": { refreshToken: string } };
-      };
-      responses: { 200: { content: { "application/json": TokenPair } } };
-    };
-  };
-  "/api/v1/auth/logout": {
-    post: {
-      requestBody: {
-        content: { "application/json": { refreshToken?: string } };
-      };
-      responses: { 204: { content: never } };
-    };
-  };
-  "/api/v1/auth/sessions": {
-    get: {
-      responses: {
-        200: { content: { "application/json": { sessions: SessionInfo[] } } };
-      };
-    };
-  };
-  "/api/v1/auth/sessions/{id}": {
-    delete: {
-      parameters: { path: { id: string } };
-      responses: { 204: { content: never } };
-    };
-  };
-}
 
 type FetchLike = (input: Request) => Promise<Response>;
 
@@ -77,24 +25,22 @@ export function createBearerMiddleware(
   tokens: TokenManager,
   doFetch: FetchLike,
 ): Middleware {
-  const pristine = new WeakMap<Request, Request>();
+  const pristine = new WeakMap<Request, { copy: Request; token: string }>();
   return {
     async onRequest({ request }) {
       if (isPublic(request)) return undefined;
-      pristine.set(request, request.clone());
-      request.headers.set(
-        "Authorization",
-        `Bearer ${await tokens.getAccessToken()}`,
-      );
+      const token = await tokens.getAccessToken();
+      pristine.set(request, { copy: request.clone(), token });
+      request.headers.set("Authorization", `Bearer ${token}`);
       return request;
     },
     async onResponse({ request, response }) {
       if (response.status !== 401 || isPublic(request)) return undefined;
-      const original = pristine.get(request);
-      if (!original) return undefined;
-      const token = await tokens.refresh();
-      const retry = new Request(original, {
-        headers: new Headers(original.headers),
+      const entry = pristine.get(request);
+      if (!entry) return undefined;
+      const token = await tokens.refreshAfterRejection(entry.token);
+      const retry = new Request(entry.copy, {
+        headers: new Headers(entry.copy.headers),
       });
       retry.headers.set("Authorization", `Bearer ${token}`);
       return doFetch(retry);
@@ -110,12 +56,12 @@ function toAuthError(status: number): AuthError {
 }
 
 export interface ProfileApi {
-  client: Client<MobileAuthPaths>;
+  client: Client<paths>;
   login(
     email: string,
     password: string,
     deviceName?: string,
-  ): Promise<LoginResult>;
+  ): Promise<AuthResponse>;
   logout(): Promise<void>;
   listSessions(): Promise<SessionInfo[]>;
   revokeSession(id: string): Promise<void>;
@@ -126,7 +72,11 @@ export function createRefreshTransport(
   baseUrl: string,
   doFetch: FetchLike = (r) => fetch(r),
 ): RefreshTransport {
-  const client = createClient<MobileAuthPaths>({ baseUrl, fetch: doFetch });
+  const client = createClient<paths>({
+    baseUrl,
+    fetch: doFetch,
+    redirect: "error",
+  });
   return {
     async refresh(refreshToken) {
       let res;
@@ -137,8 +87,9 @@ export function createRefreshTransport(
       } catch {
         throw new AuthError("network");
       }
-      if (!res.response.ok || !res.data) throw toAuthError(res.response.status);
-      return res.data;
+      if (!res.response.ok) throw toAuthError(res.response.status);
+      if (!res.data?.tokens) throw new AuthError("server", res.response.status);
+      return res.data.tokens;
     },
   };
 }
@@ -148,7 +99,11 @@ export function createProfileApi(
   tokens: TokenManager,
   doFetch: FetchLike = (r) => fetch(r),
 ): ProfileApi {
-  const client = createClient<MobileAuthPaths>({ baseUrl, fetch: doFetch });
+  const client = createClient<paths>({
+    baseUrl,
+    fetch: doFetch,
+    redirect: "error",
+  });
   client.use(createBearerMiddleware(tokens, doFetch));
 
   async function call<T>(
@@ -178,18 +133,14 @@ export function createProfileApi(
           },
         }),
       );
-      if (!data) throw new AuthError("server");
-      await tokens.setTokens(data);
+      if (!data?.tokens) throw new AuthError("server");
+      await tokens.setTokens(data.tokens);
       return data;
     },
     async logout() {
-      const refresh = await tokens.readRefreshToken();
       try {
-        await call(() =>
-          client.POST("/api/v1/auth/logout", {
-            body: refresh ? { refreshToken: refresh } : {},
-          }),
-        );
+        // The server revokes the session identified by the bearer token (no body).
+        await call(() => client.POST("/api/v1/auth/logout"));
       } catch {
         // Offline/expired: still sign out locally so the device never stays stuck.
       }

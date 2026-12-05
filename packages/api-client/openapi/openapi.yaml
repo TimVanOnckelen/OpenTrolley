@@ -44,7 +44,7 @@ paths:
   /api/v1/health:
     get:
       operationId: getHealth
-      summary: Read service health
+      summary: Read service health and the API major version
       tags: [health]
       responses:
         "200":
@@ -52,7 +52,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/HealthResponse"
+                $ref: "#/components/schemas/ApiHealthResponse"
   /api/v1/setup/status:
     get:
       operationId: getSetupStatus
@@ -323,6 +323,22 @@ components:
           type: string
           enum:
             - ok
+    ApiHealthResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - apiVersion
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        apiVersion:
+          type: string
+          description: Major version of the REST API (matches the `/api/v1` prefix). Clients refuse unsupported majors.
+          examples:
+            - "1"
     ReadinessResponse:
       type: object
       additionalProperties: false

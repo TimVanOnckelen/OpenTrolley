@@ -94,3 +94,12 @@ describe("parseSetupQr", () => {
     expect(r.ok && r.name?.length).toBe(60);
   });
 });
+
+describe("name sanitising", () => {
+  it("strips control and bidi characters from QR names", () => {
+    const r = parseSetupQr(
+      "opentrolley://server?url=https%3A%2F%2Ft.example.com&name=Home%E2%80%AEevil%0A",
+    );
+    expect(r).toMatchObject({ ok: true, name: "Homeevil" });
+  });
+});

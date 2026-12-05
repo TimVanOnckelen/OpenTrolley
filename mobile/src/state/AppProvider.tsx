@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useColorScheme } from "react-native";
+import { Platform, useColorScheme } from "react-native";
 
 import {
   createProfileApi,
@@ -189,6 +189,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Best-effort server-side logout so the session does not linger remotely.
       if (rt && (await rt.tokens.isSignedIn()))
         await rt.api.logout().catch(() => undefined);
+      // Bump the token epoch so no in-flight refresh can write secrets after the wipe.
+      await rt?.tokens.signOutLocal();
       runtimes.current.delete(id);
       await store.remove(id); // wipes secrets + namespaced data
       setSignedIn((s) => {
@@ -207,7 +209,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async login(profileId, email, password) {
       const profile = store.get(profileId);
       if (!profile) throw new Error("Unknown profile");
-      await runtimeFor(profile).api.login(email, password, undefined);
+      await runtimeFor(profile).api.login(
+        email,
+        password,
+        `OpenTrolley (${Platform.OS})`,
+      );
       setSignedIn((s) => ({ ...s, [profileId]: true }));
     },
     async logout(profileId) {

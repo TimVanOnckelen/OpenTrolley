@@ -45,7 +45,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read service health */
+        /** Read service health and the API major version */
         get: operations["getHealth"];
         put?: never;
         post?: never;
@@ -227,6 +227,15 @@ export interface components {
         HealthResponse: {
             /** @enum {string} */
             status: "ok";
+        };
+        ApiHealthResponse: {
+            /** @enum {string} */
+            status: "ok";
+            /**
+             * @description Major version of the REST API (matches the `/api/v1` prefix). Clients refuse unsupported majors.
+             * @example 1
+             */
+            apiVersion: string;
         };
         ReadinessResponse: {
             /** @enum {string} */
@@ -460,7 +469,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HealthResponse"];
+                    "application/json": components["schemas"]["ApiHealthResponse"];
                 };
             };
         };
