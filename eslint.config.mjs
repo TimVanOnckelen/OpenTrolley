@@ -10,6 +10,7 @@ export default tseslint.config(
       "**/node_modules/**",
       ".claude/**",
       "packages/api-client/src/generated/**",
+      "packages/design-tokens/css/**",
     ],
   },
   js.configs.recommended,
@@ -18,6 +19,17 @@ export default tseslint.config(
     files: ["**/*.mjs"],
     languageOptions: {
       globals: globals.node,
+    },
+  },
+  {
+    // Browser React code (TSX is parsed by typescript-eslint; JSX needs no extra parser option).
+    files: [
+      "web/**/*.{ts,tsx}",
+      "backend/admin/**/*.{ts,tsx}",
+      "packages/ui/**/*.{ts,tsx}",
+    ],
+    languageOptions: {
+      globals: globals.browser,
     },
   },
 );

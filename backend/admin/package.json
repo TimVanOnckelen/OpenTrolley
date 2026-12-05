@@ -2,13 +2,31 @@
   "name": "@opentrolley/backend-admin",
   "version": "0.0.0",
   "private": true,
-  "description": "Administration UI served by the OpenTrolley application at /admin (placeholder).",
+  "description": "Administration UI served by the OpenTrolley application at /admin (React, Vite).",
   "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "dev": "vite",
+    "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --dir src"
+  },
+  "dependencies": {
+    "@opentrolley/design-tokens": "*",
+    "@opentrolley/ui": "*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.3"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.14",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "axe-core": "^4.14.1",
+    "jsdom": "^31.0.1",
+    "vite": "^8.4.1"
   }
 }
