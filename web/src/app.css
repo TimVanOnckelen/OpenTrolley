@@ -1,0 +1,99 @@
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ot-space-4);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ot-space-2);
+}
+.section {
+  margin-top: var(--ot-space-6);
+}
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ot-space-2);
+}
+.cards,
+.plain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cards {
+  display: grid;
+  gap: var(--ot-space-3);
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ot-space-1);
+  padding: var(--ot-space-4);
+  min-height: var(--ot-touch-target);
+  background: var(--ot-color-surface);
+  border: 1px solid var(--ot-color-border);
+  border-radius: var(--ot-radius-lg);
+  box-shadow: var(--ot-shadow-sm);
+  color: var(--ot-color-text);
+  text-decoration: none;
+}
+.card:hover {
+  border-color: var(--ot-color-primary);
+}
+.card span {
+  color: var(--ot-color-text-muted);
+}
+a {
+  color: var(--ot-color-primary);
+}
+.auth {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--ot-space-4);
+}
+.auth__card {
+  width: min(100%, 26rem);
+  padding: var(--ot-space-6);
+  background: var(--ot-color-surface);
+  border: 1px solid var(--ot-color-border);
+  border-radius: var(--ot-radius-xl);
+  box-shadow: var(--ot-shadow-md);
+}
+.auth__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--ot-space-2);
+  margin: 0 0 var(--ot-space-4);
+  font-weight: var(--ot-font-weight-bold);
+  color: var(--ot-color-primary);
+}
+.fieldset {
+  margin: 0 0 var(--ot-space-6);
+  padding: var(--ot-space-3) var(--ot-space-4);
+  border: 1px solid var(--ot-color-border-strong);
+  border-radius: var(--ot-radius-md);
+}
+.radio {
+  display: flex;
+  align-items: center;
+  gap: var(--ot-space-3);
+  min-height: var(--ot-touch-target);
+}
+.radio input {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--ot-color-primary);
+}
+.field-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ot-space-1);
+  max-width: 20rem;
+}
+.ot-button {
+  text-decoration: none;
+}
