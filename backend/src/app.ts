@@ -1,0 +1,98 @@
+import cookie from "@fastify/cookie";
+import helmet from "@fastify/helmet";
+import rateLimit from "@fastify/rate-limit";
+import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
+
+import type { Config } from "./config.js";
+import { AppError } from "./errors.js";
+import { buildLoggerOptions } from "./logging.js";
+import { authRoutes } from "./modules/auth/routes.js";
+import { healthRoutes } from "./modules/health/routes.js";
+import { prismaPlugin } from "./plugins/prisma.js";
+import { registerStatic } from "./plugins/static.js";
+import { resolveSessionSecret } from "./secrets.js";
+
+export type BuildAppOptions = {
+  config: Config;
+  /** Defaults to the config's log level; tests pass `false`. */
+  logger?: boolean;
+};
+
+export async function buildApp({
+  config,
+  logger,
+}: BuildAppOptions): Promise<FastifyInstance> {
+  const hops = config.trustProxy;
+  const app: FastifyInstance = Fastify({
+    logger: logger === false ? false : buildLoggerOptions(config.logLevel),
+    // A number means "trust this many proxy hops"; lists are IPs/CIDRs.
+    trustProxy:
+      typeof hops === "number"
+        ? (_address: string, hop: number) => hop < hops
+        : hops,
+    bodyLimit: 1024 * 1024,
+  });
+
+  app.decorate("config", config);
+  app.decorate("sessionSecret", await resolveSessionSecret(config));
+
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        imgSrc: ["'self'", "data:", "blob:"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        connectSrc: ["'self'"],
+        workerSrc: ["'self'"],
+        manifestSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        upgradeInsecureRequests: null,
+      },
+    },
+    hsts: config.cookieSecure,
+  });
+  await app.register(cookie);
+  await app.register(rateLimit, {
+    global: false,
+    errorResponseBuilder: (_request, context) =>
+      new AppError(
+        429,
+        "rate_limited",
+        "Too many requests. Try again later.",
+        { retryAfterSeconds: Math.ceil(context.ttl / 1000) },
+        { "retry-after": String(Math.ceil(context.ttl / 1000)) },
+      ),
+  });
+  await app.register(prismaPlugin, { databaseUrl: config.databaseUrl });
+
+  app.setErrorHandler((error: FastifyError | AppError, request, reply) => {
+    if (error instanceof AppError) {
+      for (const [name, value] of Object.entries(error.headers ?? {}))
+        reply.header(name, value);
+      return reply.code(error.statusCode).send(error.toBody());
+    }
+    const status = error.statusCode ?? 500;
+    if (status >= 500) {
+      request.log.error({ err: error }, "unhandled error");
+      return reply.code(500).send({
+        error: { code: "internal_error", message: "Internal server error." },
+      });
+    }
+    // Fastify-level client errors (bad JSON, payload too large, ...).
+    return reply.code(status).send({
+      error: {
+        code: error.code?.toLowerCase() ?? "bad_request",
+        message: error.message,
+      },
+    });
+  });
+
+  await app.register(healthRoutes);
+  await app.register(authRoutes);
+  await registerStatic(app, config);
+
+  return app;
+}

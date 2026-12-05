@@ -1,0 +1,19 @@
+# Example Caddy reverse proxy with automatic HTTPS (Let's Encrypt).
+# Replace lists.example.com, point its DNS at this host, and set in .env:
+#   PUBLIC_URL=https://lists.example.com
+#   TRUST_PROXY=1
+lists.example.com {
+	encode zstd gzip
+
+	# WebSocket upgrades (realtime hints) are proxied transparently.
+	reverse_proxy app:3000 {
+		# Caddy sets X-Forwarded-For/-Proto/-Host itself; do not trust client-supplied values.
+		health_uri /readyz
+		health_interval 15s
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

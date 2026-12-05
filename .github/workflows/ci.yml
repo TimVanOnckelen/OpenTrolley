@@ -12,6 +12,20 @@ jobs:
   checks:
     name: Generation, format, lint, typecheck, test, build
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: opentrolley
+          POSTGRES_PASSWORD: opentrolley
+          POSTGRES_DB: ot_backend_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U opentrolley -d ot_backend_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://opentrolley:opentrolley@localhost:5432/ot_backend_test
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -42,3 +56,29 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  docker:
+    name: Docker image and fresh-start smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Build and start the production stack (fresh database, migrations on start)
+        run: docker compose up --build --detach --wait --wait-timeout 180
+
+      - name: Smoke test (health, readiness, setup)
+        run: deploy/smoke-test.sh http://127.0.0.1:3000
+
+      - name: Recreate the app container and verify data persisted
+        run: |
+          docker compose up --detach --force-recreate --wait --wait-timeout 120 app
+          curl --fail --silent http://127.0.0.1:3000/api/v1/setup/status | grep -q '"setupRequired":false'
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Tear down
+        if: always()
+        run: docker compose down --volumes

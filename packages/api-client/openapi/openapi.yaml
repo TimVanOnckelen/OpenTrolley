@@ -2,12 +2,50 @@ openapi: 3.1.0
 info:
   title: OpenTrolley API
   version: 0.1.0
-  description: Versioned REST API for OpenTrolley. This is the foundation contract; endpoints are added as features are implemented.
+  description: |
+    Versioned REST API for OpenTrolley. Endpoints are added as features are implemented.
+
+    Authentication: web clients use an HttpOnly session cookie plus an `X-CSRF-Token` header on
+    every mutating request; mobile clients use a short-lived bearer access token and a rotating
+    refresh token. Errors always use the `ErrorResponse` shape.
+servers:
+  - url: /
 paths:
+  /healthz:
+    get:
+      operationId: getLiveness
+      summary: Liveness probe
+      tags: [health]
+      responses:
+        "200":
+          description: The process is running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: Readiness probe (checks the database)
+      tags: [health]
+      responses:
+        "200":
+          description: The service can serve traffic.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
+        "503":
+          description: A dependency (the database) is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
   /api/v1/health:
     get:
       operationId: getHealth
       summary: Read service health
+      tags: [health]
       responses:
         "200":
           description: The service is running.
@@ -15,7 +53,265 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
+  /api/v1/setup/status:
+    get:
+      operationId: getSetupStatus
+      summary: Whether first-run setup is still required
+      tags: [setup]
+      responses:
+        "200":
+          description: Setup status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetupStatus"
+  /api/v1/setup:
+    post:
+      operationId: completeSetup
+      summary: Claim a fresh server by creating the first owner and household
+      description: Atomic and one-time. Every later call fails with 409 `setup_already_completed`.
+      tags: [setup]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetupRequest"
+      responses:
+        "201":
+          description: Setup completed and the owner is signed in.
+          headers:
+            Set-Cookie:
+              description: Web clients receive the HttpOnly session cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      summary: Sign in with email and password
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Signed in. Web clients get a cookie and `csrfToken`; mobile clients get `tokens`.
+          headers:
+            Set-Cookie:
+              description: Web clients receive the HttpOnly session cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/refresh:
+    post:
+      operationId: refreshSession
+      summary: Rotate a mobile refresh token and issue a new access token
+      description: Presenting a refresh token that was already rotated revokes the whole session.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "200":
+          description: New access and refresh tokens.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: Revoke the current session
+      tags: [auth]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Signed out.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/auth/session:
+    get:
+      operationId: getCurrentSession
+      summary: Read the current user and session
+      description: Cookie sessions also receive their `csrfToken`, which allows a reloaded web app to recover it.
+      tags: [auth]
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The current user and session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentSession"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/auth/sessions:
+    get:
+      operationId: listSessions
+      summary: List the caller's active sessions and devices
+      tags: [auth]
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Active sessions, most recently used first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/auth/sessions/{id}:
+    delete:
+      operationId: revokeSession
+      summary: Revoke one of the caller's sessions
+      tags: [auth]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Session revoked.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/users/{userId}/sessions:
+    delete:
+      operationId: revokeUserSessions
+      summary: Revoke every session of a household member (owner/admin only)
+      description: Admins cannot revoke sessions of other admins or owners.
+      tags: [auth]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Number of sessions revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevokedSessions"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: ot_session
+      description: HttpOnly session cookie (`__Host-ot_session` when served over HTTPS).
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Required on mutating requests authenticated with the session cookie.
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Short-lived mobile access token.
+  responses:
+    ValidationError:
+      description: The request failed validation (`validation_error`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Missing, invalid, expired or revoked credentials.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Insufficient role or invalid CSRF token (`csrf_invalid`, `insufficient_role`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: The resource does not exist or is not visible to the caller.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: The request conflicts with current state (`setup_already_completed`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    RateLimited:
+      description: Too many requests (`rate_limited`); see the `Retry-After` header.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
   schemas:
     HealthResponse:
       type: object
@@ -27,3 +323,254 @@ components:
           type: string
           enum:
             - ok
+    ReadinessResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - ready
+            - unavailable
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable error code.
+            message:
+              type: string
+            details: {}
+    Role:
+      type: string
+      enum:
+        - owner
+        - admin
+        - editor
+        - viewer
+    ClientKind:
+      type: string
+      enum:
+        - web
+        - mobile
+      default: web
+      description: "`web` issues a session cookie plus CSRF token; `mobile` issues bearer and refresh tokens."
+    SetupStatus:
+      type: object
+      additionalProperties: false
+      required:
+        - setupRequired
+      properties:
+        setupRequired:
+          type: boolean
+    SetupRequest:
+      type: object
+      required:
+        - email
+        - password
+        - displayName
+        - householdName
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          description: 10-128 characters; rejected when too common or containing the email.
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        householdName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        client:
+          $ref: "#/components/schemas/ClientKind"
+        deviceName:
+          type: string
+          maxLength: 100
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+        client:
+          $ref: "#/components/schemas/ClientKind"
+        deviceName:
+          type: string
+          maxLength: 100
+    RefreshRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+    User:
+      type: object
+      required:
+        - id
+        - email
+        - displayName
+        - householdId
+        - role
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        displayName:
+          type: string
+        householdId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        role:
+          oneOf:
+            - $ref: "#/components/schemas/Role"
+            - type: "null"
+    SessionSummary:
+      type: object
+      required:
+        - id
+        - kind
+        - expiresAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/ClientKind"
+        expiresAt:
+          type: string
+          format: date-time
+    TokenPair:
+      type: object
+      required:
+        - tokenType
+        - accessToken
+        - refreshToken
+        - accessTokenExpiresAt
+        - refreshTokenExpiresAt
+      properties:
+        tokenType:
+          type: string
+          enum:
+            - Bearer
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+          description: Store only in platform secure storage (Keychain/Keystore).
+        accessTokenExpiresAt:
+          type: string
+          format: date-time
+        refreshTokenExpiresAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+    AuthResponse:
+      type: object
+      required:
+        - user
+        - session
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        session:
+          $ref: "#/components/schemas/SessionSummary"
+        csrfToken:
+          type: string
+          description: Web clients only. Send as `X-CSRF-Token` on mutating requests.
+        tokens:
+          $ref: "#/components/schemas/TokenPair"
+    CurrentSession:
+      type: object
+      required:
+        - user
+        - session
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        session:
+          $ref: "#/components/schemas/SessionSummary"
+        csrfToken:
+          type: string
+    SessionInfo:
+      type: object
+      required:
+        - id
+        - kind
+        - deviceName
+        - userAgent
+        - ipAddress
+        - createdAt
+        - lastUsedAt
+        - expiresAt
+        - current
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/ClientKind"
+        deviceName:
+          type:
+            - string
+            - "null"
+        userAgent:
+          type:
+            - string
+            - "null"
+        ipAddress:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        current:
+          type: boolean
+    SessionList:
+      type: object
+      required:
+        - sessions
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionInfo"
+    RevokedSessions:
+      type: object
+      required:
+        - revoked
+      properties:
+        revoked:
+          type: integer
+          minimum: 0
