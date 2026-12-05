@@ -29,6 +29,7 @@ import { createProfileStorage, type ProfileStorage } from "../core/namespacing";
 import { ProfileStore, type ServerProfile } from "../core/profiles";
 import { normalizeServerUrl } from "../core/url";
 import { kvStore, secretStore } from "../platform/storage";
+import { discardReplica } from "../platform/syncRuntime";
 import {
   resolveTheme,
   type Theme,
@@ -65,6 +66,8 @@ interface AppContextValue {
   switchProfile(id: string): Promise<void>;
   removeProfile(id: string): Promise<void>;
   api(profileId: string): ProfileApi;
+  /** Token manager of a profile (used by the sync engine to renew access tokens). */
+  tokens(profileId: string): TokenManager;
   storage(profileId: string): ProfileStorage;
   login(profileId: string, email: string, password: string): Promise<void>;
   logout(profileId: string): Promise<void>;
@@ -189,6 +192,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     async removeProfile(id) {
       const rt = runtimes.current.get(id);
+      // Close the sync session and delete the local replica (the UI warned about unsynced work).
+      await discardReplica(id);
       // Best-effort server-side logout so the session does not linger remotely.
       if (rt && (await rt.tokens.isSignedIn()))
         await rt.api.logout().catch(() => undefined);
@@ -208,6 +213,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!profile) throw new Error("Unknown profile");
       return runtimeFor(profile).api;
     },
+    tokens(profileId) {
+      const profile = store.get(profileId);
+      if (!profile) throw new Error("Unknown profile");
+      return runtimeFor(profile).tokens;
+    },
     storage: (profileId) => createProfileStorage(kvStore, profileId),
     async login(profileId, email, password) {
       const profile = store.get(profileId);
@@ -222,6 +232,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async logout(profileId) {
       const profile = store.get(profileId);
       if (!profile) return;
+      // Signing out removes the local replica; callers confirm unsynced changes first.
+      await discardReplica(profileId);
       await runtimeFor(profile).api.logout();
       setSignedIn((s) => ({ ...s, [profileId]: false }));
     },

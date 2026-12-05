@@ -291,7 +291,7 @@ function ShoppingMode({ id }: { id: string }) {
 export default function ShoppingModeScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   return (
-    <RequireData>
+    <RequireData topInset>
       <ShoppingMode id={id ?? ""} />
     </RequireData>
   );

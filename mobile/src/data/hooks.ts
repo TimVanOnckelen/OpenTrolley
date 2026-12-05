@@ -23,6 +23,7 @@ import { mergeSuggestions, localSuggestions } from "../core/suggestions";
 import { useApp } from "../state/AppProvider";
 import { useSnackbar } from "../ui/Snackbar";
 import { useRepo } from "./DataProvider";
+import { useSyncStatus } from "./syncHooks";
 
 export const keys = {
   lists: (status: string) => ["lists", status] as const,
@@ -43,15 +44,22 @@ export function useErrorMessage() {
   return useCallback(
     (error: unknown) => {
       const status = error instanceof RepoError ? error.status : -1;
-      return status === 0
-        ? t("error.network")
-        : status === 403
-          ? t("error.forbidden")
-          : status === 404
-            ? t("error.notFound")
-            : status === 409
-              ? t("error.conflict")
-              : t("error.generic");
+      const code = error instanceof RepoError ? error.code : "";
+      return code === "needs_connection"
+        ? t("error.needsConnection")
+        : code === "session_expired"
+          ? t("error.sessionExpired")
+          : code === "access_revoked"
+            ? t("error.accessRevoked")
+            : status === 0
+              ? t("error.network")
+              : status === 403
+                ? t("error.forbidden")
+                : status === 404
+                  ? t("error.notFound")
+                  : status === 409
+                    ? t("error.conflict")
+                    : t("error.generic");
     },
     [t],
   );
@@ -490,7 +498,14 @@ export function useActivity(listId: string | null) {
 }
 
 /** Ids of items with a change still being saved (shown as "Saving" on the row). */
-export function usePendingItemIds(listId: string): Set<string> {
+export function usePendingItemIds(listId: string): ReadonlySet<string> {
+  const queued = useSyncStatus().pendingIds;
+  const inFlight = useInFlightItemIds(listId);
+  if (queued.size === 0) return inFlight;
+  return new Set([...inFlight, ...queued]);
+}
+
+function useInFlightItemIds(listId: string): Set<string> {
   const vars = useMutationState({
     filters: { mutationKey: itemMutationKey(listId), status: "pending" },
     select: (m) => m.state.variables as unknown,

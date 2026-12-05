@@ -28,6 +28,7 @@ import {
   useRestoreItems,
   useUpdateItem,
 } from "../../../src/data/hooks";
+import { useSyncStatus } from "../../../src/data/syncHooks";
 import { useApp } from "../../../src/state/AppProvider";
 import { CatalogIcon } from "../../../src/ui/CatalogIcon";
 import { AppText, Button, Notice, StateView } from "../../../src/ui/components";
@@ -56,6 +57,7 @@ function ListDetail({ id }: { id: string }) {
   const categories = useCategories(locale);
   const order = useCategoryOrder(id, locale);
   const pendingIds = usePendingItemIds(id);
+  const syncStatus = useSyncStatus();
   const actor = user ? { id: user.id, name: user.displayName } : null;
   const check = useCheckItem(id, actor);
   const update = useUpdateItem(id);
@@ -334,6 +336,7 @@ function ListDetail({ id }: { id: string }) {
                 item={item}
                 canEdit={canEdit}
                 pending={pendingIds.has(item.id)}
+                rejected={syncStatus.rejectedIds.has(item.id)}
                 reorder={
                   reorder && isActiveRow
                     ? {

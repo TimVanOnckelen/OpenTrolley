@@ -9,7 +9,7 @@ import {
 
 import type { Locale } from "./i18n";
 
-const index = createSearchIndex({ items: catalogItems });
+export const catalogIndex = createSearchIndex({ items: catalogItems });
 
 /** Instant on-device catalog suggestions (same index the server uses), without list context. */
 export function localSuggestions(
@@ -19,7 +19,7 @@ export function localSuggestions(
 ): Suggestion[] {
   const { name } = parseQuickAdd(query);
   const q = name || query;
-  return searchCatalog(index, q, { lang: locale, limit }).map((r) => ({
+  return searchCatalog(catalogIndex, q, { lang: locale, limit }).map((r) => ({
     key: `catalog:${r.item.id}`,
     name: r.item.name[locale],
     catalogId: r.item.id,

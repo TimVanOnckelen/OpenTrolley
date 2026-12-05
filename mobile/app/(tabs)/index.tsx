@@ -15,6 +15,7 @@ import {
   useRenameList,
 } from "../../src/data/hooks";
 import { useSessionUser } from "../../src/data/DataProvider";
+import { useSyncStatus } from "../../src/data/syncHooks";
 import { useApp } from "../../src/state/AppProvider";
 import { AppText, Button, Notice, StateView } from "../../src/ui/components";
 import { Chip, ConfirmDialog, IconButton, Sheet } from "../../src/ui/controls";
@@ -30,6 +31,7 @@ function ListsOverview() {
   const { canEdit } = useSessionUser();
   const [status, setStatus] = useState<"active" | "archived">("active");
   const lists = useLists(status);
+  const syncStatus = useSyncStatus();
   const create = useCreateList();
   const rename = useRenameList();
   const move = useMoveList();
@@ -161,10 +163,15 @@ function ListsOverview() {
           renderItem={({ item: list }) => {
             const total = list.itemCount ?? 0;
             const done = list.checkedCount ?? 0;
-            const summary =
+            const base =
               total === 0
                 ? t(pluralKey(locale, "lists.itemCount", 0), { count: 0 })
                 : t("lists.progress", { done, total });
+            const summary = syncStatus.rejectedIds.has(list.id)
+              ? `${base} · ${t("lists.rejected")}`
+              : syncStatus.pendingIds.has(list.id)
+                ? `${base} · ${t("lists.pending")}`
+                : base;
             return (
               <View
                 style={{

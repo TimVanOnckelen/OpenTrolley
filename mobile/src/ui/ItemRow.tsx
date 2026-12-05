@@ -70,6 +70,7 @@ export const ItemRow = memo(function ItemRow({
   item,
   canEdit,
   pending,
+  rejected,
   reorder,
   onToggle,
   onQuantity,
@@ -78,6 +79,8 @@ export const ItemRow = memo(function ItemRow({
   item: Item;
   canEdit: boolean;
   pending?: boolean;
+  /** A local change to this item was rejected by the server (see the sync banner). */
+  rejected?: boolean;
   /** When set, shows move up/down buttons (null = not possible in that direction). */
   reorder?: { up: (() => void) | null; down: (() => void) | null };
   onToggle: (item: Item) => void;
@@ -135,12 +138,13 @@ export const ItemRow = memo(function ItemRow({
           >
             {item.name}
           </Text>
-          {meta || checkedBy || pending ? (
+          {meta || checkedBy || pending || rejected ? (
             <Text style={{ color: theme.colors.textMuted, fontSize: 14 }}>
               {[
                 meta,
                 checkedBy ? t("list.checkedBy", { name: checkedBy }) : "",
                 pending ? t("item.pending") : "",
+                rejected ? t("item.rejected") : "",
               ]
                 .filter(Boolean)
                 .join(" · ")}
