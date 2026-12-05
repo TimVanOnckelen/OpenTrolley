@@ -13,6 +13,14 @@
     />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <title>OpenTrolley</title>
+    <script>
+      // Apply a stored light/dark choice before first paint to avoid a theme flash.
+      try {
+        var t = localStorage.getItem("opentrolley.theme");
+        if (t === "light" || t === "dark")
+          document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

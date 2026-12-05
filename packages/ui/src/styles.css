@@ -507,3 +507,10 @@ h3 {
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
 }
+
+.ot-nav-link__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
