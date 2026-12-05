@@ -362,7 +362,6 @@ export class NotificationService {
       summary: prefs.includeNames ? summary : { counts: summary.counts },
     });
     const failed: string[] = [];
-    let delivered = 0;
     let lastError: string | null = null;
 
     if (web.length > 0) {
@@ -386,7 +385,6 @@ export class NotificationService {
               },
               vapid,
             );
-            delivered++;
             await this.prisma.webPushSubscription.update({
               where: { id: sub.id },
               data: { lastSuccessAt: now },
@@ -426,7 +424,6 @@ export class NotificationService {
           const reg = expo[i]!;
           const ticket = tickets[i];
           if (ticket?.status === "ok") {
-            delivered++;
             await this.prisma.expoPushTicket.create({
               data: {
                 ticketId: ticket.id,

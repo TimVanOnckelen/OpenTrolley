@@ -1,0 +1,113 @@
+# Notifications and push
+
+OpenTrolley can notify household members about changes to shared lists. Push is
+**best effort and optional**: lists, sync and the activity feed work fully with
+notifications denied, delayed or disabled (NOTIFY-09).
+
+## What is sent
+
+| Event type       | Triggered by                                 |
+| ---------------- | -------------------------------------------- |
+| `item_added`     | item created or merged into an existing item |
+| `item_changed`   | item edited or deleted                       |
+| `item_checked`   | item checked, unchecked or restored          |
+| `list_cleared`   | completed items cleared                      |
+| `list_removed`   | list archived or deleted                     |
+| `member_changes` | a member joined (sent to owners/admins only) |
+
+Reorders and moves (items, lists, categories) never notify. Users configure a
+global switch and each type individually (`GET/PUT /api/v1/notifications/preferences`);
+an event type that is switched off is never queued for that user.
+
+- **Own actions never notify the actor** (NOTIFY-02).
+- **Collapse window** (NOTIFY-03): all changes to one list for one recipient
+  within `NOTIFY_DEBOUNCE_SECONDS` (default 60) become one notification such as
+  "3 items added" or "5 changes". The window starts at the first change.
+- **Failures never block mutations.** Notifications are derived from the
+  committed activity log after the request has finished. Deliveries live in the
+  `notification_deliveries` table (an outbox), so a restart loses nothing.
+  Transient failures are retried with exponential backoff (30 s, 60 s, ...) up
+  to `NOTIFY_MAX_ATTEMPTS` (default 5), then marked `failed` (visible in
+  `/api/v1/admin/status`). Finished rows are deleted after 7 days.
+- Nothing is queued for users without a push registration.
+
+## Payload (minimum content, NOTIFY-08)
+
+A payload contains the list name as title, a generic count line as body and an
+opaque `data` object (`{ v, kind, listId, counts }`). Item names appear in the
+body only if the recipient enabled `includeNames` (at most three names). Notes,
+quantities, e-mail addresses, passwords, session/invitation/recovery tokens and
+links are never included. The list name and (optionally) item names do pass
+through the push vendors listed below.
+
+## Web Push (self hosted apart from the browser vendor)
+
+- VAPID keys come from `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`
+  (a `mailto:` or https URL; defaults to `PUBLIC_URL` when it is https). Without
+  them a key pair is generated once on first start and stored in the settings
+  table; the private key is a write-only secret and never returned by the API.
+  Changing keys invalidates existing browser subscriptions.
+- `GET /api/v1/push/web/vapid-public-key`, `POST /api/v1/push/web/subscriptions`
+  (https endpoints only, at most `PUSH_MAX_REGISTRATIONS_PER_USER`, default 10,
+  per user), `DELETE /api/v1/push/web/subscriptions/{id}`.
+- Messages carry a TTL of 24 h, urgency `normal` and a per-list `Topic` so a newer
+  message replaces an undelivered older one. Subscriptions answered with 404/410
+  are removed.
+- Data flow: your server -> the browser vendor's push service (Google FCM, Mozilla,
+  Apple) -> the browser. The payload is end-to-end encrypted to the browser
+  (RFC 8291); the vendor sees only metadata (endpoint, size, timing).
+
+## Expo Push (iOS/Android) - external dependency (NOTIFY-05)
+
+Native apps receive push through the **Expo Push Service**, which relays to
+Apple (APNs) and Google (FCM). Expo, Apple and Google therefore receive the
+payload above (title, body, `data`) in readable form plus the device token.
+This is the only external call in ordinary operation and happens **only if at
+least one device has registered an Expo token**; a server without mobile
+registrations never contacts Expo.
+
+- `POST /api/v1/push/expo/registrations` (`token`, `deviceId`, optional
+  `platform`), `DELETE /api/v1/push/expo/registrations/{id}`. Registration is per
+  user and device on this server; each server profile in the mobile app registers
+  independently (NOTIFY-06). Tokens are never global identities and never logged.
+- `EXPO_ACCESS_TOKEN` (optional, secret) is needed only if "enhanced push
+  security" is enabled for your Expo project.
+- Messages are chunked per the Expo SDK. Tickets are stored and receipts are read
+  15 minutes later; `DeviceNotRegistered` (ticket or receipt) deletes only that
+  registration (NOTIFY-07). Processing is idempotent.
+
+## Revocation (AUTH-10)
+
+Registrations are bound to the creating session. Logging out, revoking a session,
+disabling or removing a member, or an expired/revoked session (hourly cleanup)
+deletes the corresponding registrations.
+
+## Disabling
+
+- Per user: the global switch in preferences, or unsubscribe the device.
+- Server wide: `NOTIFICATIONS_ENABLED=false` stops the pipeline, rejects
+  registrations (503 `push_not_configured`) and sends nothing.
+- Mobile push only: simply do not register devices (users decline the OS
+  permission); no Expo traffic occurs.
+
+## Configuration
+
+| Variable                          | Default | Meaning                                    |
+| --------------------------------- | ------- | ------------------------------------------ |
+| `NOTIFICATIONS_ENABLED`           | `true`  | Master switch                              |
+| `NOTIFY_DEBOUNCE_SECONDS`         | `60`    | Collapse window                            |
+| `NOTIFY_WORKER_INTERVAL_SECONDS`  | `5`     | Delivery worker poll interval              |
+| `NOTIFY_MAX_ATTEMPTS`             | `5`     | Delivery attempts before `failed`          |
+| `PUSH_MAX_REGISTRATIONS_PER_USER` | `10`    | Cap for web subscriptions and Expo devices |
+| `VAPID_*`, `EXPO_ACCESS_TOKEN`    | unset   | See above (also editable in admin)         |
+
+## Troubleshooting
+
+- `GET /api/v1/admin/status` -> `push` shows configuration, registration counts and
+  pending/failed deliveries.
+- Web push needs HTTPS (or localhost) and a user permission grant; iOS Safari
+  requires the PWA to be installed to the home screen.
+- Nothing arrives: check the recipient is not the actor, the event type is enabled,
+  and the collapse window has elapsed.
+- Manual verification with real devices (Expo/APNs/FCM, browser vendors) is part
+  of the release checklist; automated tests use mocked providers.

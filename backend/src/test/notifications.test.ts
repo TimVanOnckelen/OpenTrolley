@@ -597,7 +597,7 @@ describe.skipIf(!TEST_DATABASE_URL)(
 
     it("notifies admins when a member joins", async () => {
       await subscribe(owner);
-      await addMember(app, owner, "admin", "newadmin");
+      await addMember(app, owner, "admin");
       await app.notifications.drain();
       const rows = await prisma.notificationDelivery.findMany({
         where: { userId: owner.id },
