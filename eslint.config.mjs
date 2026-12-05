@@ -8,6 +8,7 @@ export default tseslint.config(
       "**/dist/**",
       "**/coverage/**",
       "**/node_modules/**",
+      ".claude/**",
       "packages/api-client/src/generated/**",
     ],
   },
