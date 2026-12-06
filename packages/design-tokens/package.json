@@ -1,6 +1,6 @@
 {
   "name": "@opentrolley/design-tokens",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Single-source design tokens with CSS custom property and React Native outputs.",
   "type": "module",

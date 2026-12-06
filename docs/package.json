@@ -1,6 +1,6 @@
 {
   "name": "@opentrolley/docs",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Documentation tooling: environment variable reference generator and its freshness test. The site itself lives in website/.",
   "type": "module",

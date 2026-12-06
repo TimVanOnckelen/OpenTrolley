@@ -1,6 +1,6 @@
 {
   "name": "@opentrolley/e2e",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Web and synchronization end-to-end tests for OpenTrolley (Playwright against the real backend).",
   "type": "module",
