@@ -5,7 +5,7 @@ import pino from "pino";
 import { describe, expect, it } from "vitest";
 
 import { loadConfig, parseTrustProxy } from "../config.js";
-import { buildLoggerOptions } from "../logging.js";
+import { buildLoggerOptions, safeUrl } from "../logging.js";
 import { validatePassword } from "../modules/auth/password.js";
 import {
   type Action,
@@ -96,6 +96,28 @@ describe("log redaction", () => {
     });
     expect(output).not.toMatch(/SECRET/);
     expect(output).toContain("[REDACTED]");
+  });
+});
+
+describe("safeUrl", () => {
+  const tok = "A1b2C3d4E5f6G7h8I9j0K-_l";
+  it("drops the query and masks token-shaped path segments", () => {
+    expect(safeUrl(`/invite/oti_${tok}?x=1`)).toBe("/invite/[REDACTED]");
+    expect(safeUrl(`/recover/otx_${tok}`)).toBe("/recover/[REDACTED]");
+    expect(safeUrl(`/a/ots_${tok}/b`)).toBe("/a/[REDACTED]/b");
+    expect(safeUrl("/api/v1/auth/oidc/callback?code=s&state=t")).toBe(
+      "/api/v1/auth/oidc/callback",
+    );
+    expect(safeUrl(undefined)).toBeUndefined();
+  });
+  it("leaves ordinary paths and ids alone", () => {
+    for (const url of [
+      "/api/v1/lists/00000000-0000-4000-8000-000000000000/items",
+      "/api/v1/otter_aaaaaaaaaaaaaaaaaaaa",
+      "/ot_short",
+      "/assets/index-abc123.js",
+    ])
+      expect(safeUrl(url)).toBe(url);
   });
 });
 
