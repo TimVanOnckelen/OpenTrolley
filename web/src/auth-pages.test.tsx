@@ -312,6 +312,40 @@ describe("login and setup pages wired to the API", () => {
     );
   });
 
+  it("sends visitors of a fresh server from sign-in to first-run setup", async () => {
+    mockApi({
+      "/api/v1/auth/providers": () => providers(),
+      "/api/v1/setup/status": () => ({
+        status: 200,
+        body: { setupRequired: true },
+      }),
+    });
+    renderAt("/login");
+    expect(
+      await screen.findByRole("button", { name: "Create household" }),
+    ).toBeInTheDocument();
+  });
+
+  it("stays on sign-in once setup is done", async () => {
+    const calls = mockApi({
+      "/api/v1/auth/providers": () => providers(),
+      "/api/v1/setup/status": () => ({
+        status: 200,
+        body: { setupRequired: false },
+      }),
+    });
+    renderAt("/login");
+    await waitFor(() =>
+      expect(calls.some((c) => c.path === "/api/v1/setup/status")).toBe(true),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Sign in" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Create household" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("creates the owner during setup", async () => {
     const calls = mockApi({
       "/api/v1/setup": () => ({ status: 201, body: authBody }),

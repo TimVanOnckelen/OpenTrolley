@@ -1,5 +1,7 @@
 /** English strings for offline storage, synchronization status and sign-out. */
 export const syncEn = {
+  "sync.openFailed":
+    "This device could not open its local storage. Reload the page; if it keeps happening, check that the browser allows site data (IndexedDB) for this site.",
   "sync.label": "Synchronization status",
   "sync.offline": "Offline. Changes are saved on this device.",
   "sync.offlinePending":

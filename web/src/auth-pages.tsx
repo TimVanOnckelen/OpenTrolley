@@ -91,6 +91,24 @@ function ErrorLine({ message }: { message: string | null }) {
   ) : null;
 }
 
+/** On a fresh server there is no account to sign in with: send the visitor to first-run setup. */
+function useRedirectToSetupWhenRequired() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    let live = true;
+    api()
+      .GET("/api/v1/setup/status")
+      .then(({ data }) => {
+        if (live && data?.setupRequired)
+          void navigate("/setup", { replace: true });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [navigate]);
+}
+
 function useProviders() {
   const [providers, setProviders] = useState<{
     localLoginEnabled: boolean;
@@ -434,6 +452,7 @@ export function LoginPage() {
   const { refresh } = useSession();
   const [search] = useSearchParams();
   const providers = useProviders();
+  useRedirectToSetupWhenRequired();
   const redirectError = search.get("error");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(

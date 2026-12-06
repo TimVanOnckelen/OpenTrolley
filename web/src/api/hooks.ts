@@ -9,6 +9,7 @@ import type {
   ShoppingList,
   Suggestion,
 } from "@opentrolley/api-client";
+import { randomId } from "@opentrolley/sync";
 import { useToast } from "@opentrolley/ui";
 import {
   useInfiniteQuery,
@@ -183,7 +184,7 @@ function useQueued<V, R = void>(
 export function useCreateList() {
   const { replica } = useSync();
   return useQueued(async (name: string, view) => {
-    const id = crypto.randomUUID();
+    const id = randomId();
     const siblings = view.lists.filter((l) => !l.deletedAt && !l.archivedAt);
     await replica.enqueue({
       entity: "list",
@@ -621,7 +622,7 @@ export function useQuickAdd(listId: string, locale: Locale) {
         );
       }
 
-      const id = crypto.randomUUID();
+      const id = randomId();
       await replica.enqueue({
         entity: "item",
         entityId: id,

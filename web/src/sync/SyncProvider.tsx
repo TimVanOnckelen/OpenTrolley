@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { Spinner } from "@opentrolley/ui";
+import { Button, Spinner } from "@opentrolley/ui";
 
 import { useSession } from "../auth/AuthProvider.js";
 import { useI18n } from "../i18n/index.js";
@@ -45,12 +45,14 @@ export function SyncProvider({
   const userId = session.user?.id ?? null;
   const userName = session.user?.displayName ?? "";
   const [value, setValue] = useState<SyncContextValue | null>(null);
+  const [failed, setFailed] = useState(false);
   const useRealtime = realtime ?? import.meta.env.MODE !== "test";
 
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
     let cleanup: (() => void) | undefined;
+    setFailed(false);
     void Replica.open(currentDbName(userId), { id: userId, name: userName })
       .then((replica) => {
         if (cancelled) {
@@ -79,7 +81,11 @@ export function SyncProvider({
           replica.close();
         };
       })
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        // Without a replica the app cannot render: show why instead of spinning forever.
+        console.error("Could not open the local replica", error);
+        if (!cancelled) setFailed(true);
+      });
     return () => {
       cancelled = true;
       cleanup?.();
@@ -90,6 +96,17 @@ export function SyncProvider({
   useEffect(() => {
     if (value) value.replica.readOnly = !session.canEdit;
   }, [value, session.canEdit]);
+
+  if (!value && failed) {
+    return (
+      <div className="centered" role="alert">
+        <p>{t("sync.openFailed")}</p>
+        <Button onClick={() => window.location.reload()}>
+          {t("common.retry")}
+        </Button>
+      </div>
+    );
+  }
 
   if (!value) {
     return (
