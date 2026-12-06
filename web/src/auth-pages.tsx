@@ -136,6 +136,9 @@ function readText(file: Blob): Promise<string> {
   });
 }
 
+/** Mirrors the default BACKUP_MAX_BYTES (128 MiB); the server stays authoritative (413). */
+const RESTORE_MAX_BYTES = 128 * 1024 * 1024;
+
 type RestoreSummary = components["schemas"]["RestoreSummary"];
 
 /** Restore a household from a backup file onto a fresh server: dry run first, then restore. */
@@ -146,12 +149,20 @@ function RestoreForm({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<RestoreSummary | null>(null);
+  // Held only between "check" and "restore"; cleared on edit, success and unmount.
   const request = useRef<{
     backup: components["schemas"]["BackupFile"];
     passphrase?: string;
     ownerPassword: string;
     restoreOidcLinks: boolean;
   } | null>(null);
+
+  useEffect(
+    () => () => {
+      request.current = null;
+    },
+    [],
+  );
 
   async function send(dryRun: boolean): Promise<RestoreSummary | null> {
     const body = request.current;
@@ -191,6 +202,10 @@ function RestoreForm({ onBack }: { onBack: () => void }) {
     }
     if (!file || file.size === 0) {
       setError(errorText("backup_invalid"));
+      return;
+    }
+    if (file.size > RESTORE_MAX_BYTES) {
+      setError(errorText("payload_too_large"));
       return;
     }
     setBusy(true);
@@ -274,6 +289,7 @@ function RestoreForm({ onBack }: { onBack: () => void }) {
           <Button
             variant="secondary"
             onClick={() => {
+              request.current = null;
               setSummary(null);
               setError(null);
             }}

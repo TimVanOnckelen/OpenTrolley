@@ -66,6 +66,28 @@ async function fill(
 }
 
 describe("restore from backup on the setup screen", () => {
+  it("rejects an oversized file client-side without calling the server", async () => {
+    const bodies = setup(() => json(200, SUMMARY));
+    const user = userEvent.setup();
+    renderApp("/setup");
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Restore from a backup instead",
+      }),
+    );
+    const big = new File(["{}"], "big.json", { type: "application/json" });
+    Object.defineProperty(big, "size", { value: 129 * 1024 * 1024 });
+    await user.upload(screen.getByLabelText(/^Backup file/), big);
+    await user.type(screen.getByLabelText(/^Owner password/), "supersecret1");
+    await user.type(
+      screen.getByLabelText(/^Repeat owner password/),
+      "supersecret1",
+    );
+    await user.click(screen.getByRole("button", { name: "Check backup" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/too large/);
+    expect(bodies).toHaveLength(0);
+  });
+
   it("dry-runs, shows the summary, restores and goes to /login", async () => {
     const bodies = setup((b) =>
       json(200, { ...SUMMARY, dryRun: b.dryRun === true }),

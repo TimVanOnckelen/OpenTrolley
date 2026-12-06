@@ -4,6 +4,7 @@ import {
   buildNotification,
   handleNotificationClick,
   parsePush,
+  safeTarget,
   targetUrl,
 } from "./swLogic.js";
 
@@ -34,23 +35,40 @@ describe("service worker push logic", () => {
     expect(targetUrl({ listId: null })).toBe("/lists");
   });
 
+  it("never opens foreign origins or non-list paths from notification data", async () => {
+    const o = "https://t.example";
+    expect(safeTarget("https://evil.example/lists", o)).toBe("/lists");
+    expect(safeTarget("//evil.example/lists", o)).toBe("/lists");
+    expect(safeTarget("/admin", o)).toBe("/lists");
+    expect(safeTarget("/lists/not-a-uuid", o)).toBe("/lists");
+    expect(safeTarget("javascript:alert(1)", o)).toBe("/lists");
+    expect(safeTarget(`/lists/${ID}`, o)).toBe(`/lists/${ID}`);
+    const openWindow = vi.fn(async () => undefined);
+    await handleNotificationClick("https://evil.example/", o, {
+      matchAll: async () => [],
+      openWindow,
+    });
+    expect(openWindow).toHaveBeenCalledWith("https://t.example/lists");
+    expect(parsePush('{"title":"x","data":[1]}').data).toEqual({});
+  });
+
   it("focuses and navigates an open window, otherwise opens one", async () => {
     const focus = vi.fn(async () => undefined);
     const navigate = vi.fn(async () => undefined);
     const openWindow = vi.fn(async () => undefined);
-    await handleNotificationClick("/lists/x", "https://t.example", {
+    await handleNotificationClick(`/lists/${ID}`, "https://t.example", {
       matchAll: async () => [
         { url: "https://t.example/lists", focus, navigate },
       ],
       openWindow,
     });
-    expect(navigate).toHaveBeenCalledWith("https://t.example/lists/x");
+    expect(navigate).toHaveBeenCalledWith(`https://t.example/lists/${ID}`);
     expect(focus).toHaveBeenCalled();
     expect(openWindow).not.toHaveBeenCalled();
-    await handleNotificationClick("/lists/x", "https://t.example", {
+    await handleNotificationClick(`/lists/${ID}`, "https://t.example", {
       matchAll: async () => [],
       openWindow,
     });
-    expect(openWindow).toHaveBeenCalledWith("https://t.example/lists/x");
+    expect(openWindow).toHaveBeenCalledWith(`https://t.example/lists/${ID}`);
   });
 });

@@ -44,9 +44,14 @@ export function parsePush(text: string | null | undefined): PushMessage {
     if (!raw || typeof raw !== "object") return fallback;
     return {
       title:
-        typeof raw.title === "string" && raw.title ? raw.title : "OpenTrolley",
-      body: typeof raw.body === "string" ? raw.body : "",
-      data: raw.data && typeof raw.data === "object" ? raw.data : {},
+        typeof raw.title === "string" && raw.title
+          ? raw.title.slice(0, 200)
+          : "OpenTrolley",
+      body: typeof raw.body === "string" ? raw.body.slice(0, 500) : "",
+      data:
+        raw.data && typeof raw.data === "object" && !Array.isArray(raw.data)
+          ? raw.data
+          : {},
     };
   } catch {
     return fallback;
@@ -55,9 +60,10 @@ export function parsePush(text: string | null | undefined): PushMessage {
 
 /** `tag` is the topic (one notification per list), so a newer one replaces an older one silently. */
 export function buildNotification(message: PushMessage): NotificationSpec {
-  const topic = message.data.listId
-    ? `list-${message.data.listId}`
-    : "household";
+  const topic =
+    targetUrl(message.data) !== "/lists"
+      ? `list-${message.data.listId}`
+      : "household";
   return {
     title: message.title,
     options: {
@@ -77,6 +83,23 @@ export interface ClientLike {
   navigate?(url: string): Promise<unknown>;
 }
 
+/** Only ever `/lists` or `/lists/<uuid>` on our own origin; anything else becomes `/lists`. */
+export function safeTarget(url: string, origin: string): string {
+  try {
+    const u = new URL(url, origin);
+    if (
+      u.origin === origin &&
+      /^\/lists(\/[0-9a-f-]{36})?$/i.test(u.pathname)
+    ) {
+      const id = u.pathname.split("/")[2];
+      if (!id || UUID.test(id)) return u.pathname;
+    }
+  } catch {
+    // fall through
+  }
+  return "/lists";
+}
+
 /** Focus an open window (navigating it to the target) or open a new one. */
 export async function handleNotificationClick(
   url: string,
@@ -86,9 +109,9 @@ export async function handleNotificationClick(
     openWindow(url: string): Promise<unknown>;
   },
 ): Promise<void> {
-  const target = new URL(url, origin).href;
+  const target = new URL(safeTarget(url, origin), origin).href;
   const open = await clients.matchAll();
-  const own = open.find((c) => c.url.startsWith(origin));
+  const own = open.find((c) => new URL(c.url).origin === origin);
   if (own) {
     try {
       if (own.navigate && own.url !== target) await own.navigate(target);

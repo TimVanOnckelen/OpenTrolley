@@ -1,5 +1,9 @@
 /// <reference lib="webworker" />
-import { cleanupOutdatedCaches, precacheAndRoute } from "workbox-precaching";
+import {
+  cleanupOutdatedCaches,
+  createHandlerBoundToURL,
+  precacheAndRoute,
+} from "workbox-precaching";
 import { NavigationRoute, registerRoute } from "workbox-routing";
 
 import {
@@ -18,7 +22,8 @@ cleanupOutdatedCaches();
 // App shell for client-side routes, never for API/admin/ops endpoints.
 registerRoute(
   new NavigationRoute(
-    async () => (await caches.match("/index.html")) ?? fetch("/index.html"),
+    // Precache keys carry a revision query, so a plain caches.match would miss.
+    createHandlerBoundToURL("/index.html"),
     {
       denylist: [
         /^\/api\//,
