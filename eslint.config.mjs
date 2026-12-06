@@ -7,6 +7,8 @@ export default tseslint.config(
     ignores: [
       "web/public/**",
       "**/dist/**",
+      "website/build/**",
+      "website/.docusaurus/**",
       "**/coverage/**",
       "**/node_modules/**",
       ".claude/**",

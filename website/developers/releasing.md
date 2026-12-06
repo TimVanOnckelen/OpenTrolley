@@ -71,5 +71,5 @@ Run on a build from the release tag before the store submission is released to u
 
 Before announcing a release, install the previous release's published compose files, create
 data, switch `OPENTROLLEY_VERSION` to the new version, run `docker compose pull && docker compose up -d`
-and confirm health, then follow the rollback procedure in [operations.md](operations.md)
+and confirm health, then follow the rollback procedure in [Operations](/admin/operations)
 (restore the pre-upgrade backup; the downgrade guard refuses to start on a newer schema).

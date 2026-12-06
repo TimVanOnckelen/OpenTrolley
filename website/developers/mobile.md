@@ -165,7 +165,7 @@ OS, build and deviations in the OT-020 issue.
    the other device/PWA shows them, and their changes appear on the phone. Repeat with only Wi-Fi toggled and with the server
    stopped and started again (retries back off, no tight loop).
 3. **Convergence**: edit the same item on two devices while one is offline (e.g. quantities, check on one and delete on the
-   other); after reconnect both devices and the PWA show the same state (see `docs/sync-protocol.md` conflict rules).
+   other); after reconnect both devices and the PWA show the same state (see [sync protocol](./sync-protocol.md) conflict rules).
 4. **Process death**: with unsynced changes, swipe the app away (or force stop on Android) and reopen offline: the changes are
    still shown as pending; go online: they sync exactly once (no duplicate items).
 5. **Background/foreground**: background the app for several minutes while another device edits; on return the data refreshes

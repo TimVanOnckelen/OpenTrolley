@@ -12,3 +12,5 @@ docs/SPEC.md
 .claude
 packages/design-tokens/css
 CHANGELOG.md
+website/.docusaurus
+website/static/openapi

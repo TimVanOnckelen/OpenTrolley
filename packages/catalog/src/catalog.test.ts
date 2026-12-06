@@ -63,7 +63,7 @@ describe("launch catalog", () => {
     expect(existsSync(file)).toBe(true);
     expect(validateProvenance(readFileSync(file, "utf8"))).toEqual([]);
     expect(
-      existsSync(join(root, "..", "..", "docs", "catalog", "README.md")),
+      existsSync(join(root, "..", "..", "website", "developers", "catalog.md")),
     ).toBe(true);
   });
 });

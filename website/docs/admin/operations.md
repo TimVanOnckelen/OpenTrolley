@@ -1,3 +1,8 @@
+---
+title: Operations, backups and monitoring
+description: Backups, restore drills, monitoring, logs and retention.
+---
+
 # Operations
 
 Backups, restore, monitoring, logs, upgrades and retention for a self-hosted OpenTrolley.
@@ -5,10 +10,10 @@ Commands assume the supplied `docker-compose.yml` (services `app` and `db`).
 
 ## Two kinds of backup
 
-| Backup                            | Covers                                                              | Use it for                                   |
-| --------------------------------- | ------------------------------------------------------------------- | -------------------------------------------- |
-| PostgreSQL dump / volume snapshot | Everything, incl. passwords, sessions, push registrations, settings | Disaster recovery of the same installation   |
-| JSON household backup             | All household data **without** credentials (see `backup-format.md`) | Moving servers, portable archive, inspection |
+| Backup                            | Covers                                                                                      | Use it for                                   |
+| --------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| PostgreSQL dump / volume snapshot | Everything, incl. passwords, sessions, push registrations, settings                         | Disaster recovery of the same installation   |
+| JSON household backup             | All household data **without** credentials (see [Backup format](/developers/backup-format)) | Moving servers, portable archive, inspection |
 
 The JSON backup is **not** a replacement for database backups: restored accounts need password
 recovery, and sessions, push registrations and OIDC/push configuration must be set up again.
@@ -192,30 +197,4 @@ Disk growth is dominated by activity events and tombstones; lower the activity r
 the cleanup job manually if the database grows unexpectedly. `VACUUM` is automatic
 (autovacuum); a manual `VACUUM FULL` is rarely needed.
 
-## Upgrades and downgrades
-
-- Pin a released version with `OPENTROLLEY_VERSION` (for example `0.3.1`), not the moving `latest` tag.
-- **Before** upgrading: take a `pg_dump` and a JSON backup.
-- Upgrade: change the tag, `docker compose pull && docker compose up -d`. On start the app
-  waits for PostgreSQL (exponential backoff, up to `DB_CONNECT_MAX_WAIT_SECONDS`, default 60),
-  applies pending migrations (`RUN_MIGRATIONS=true`) and only then serves traffic. A failed
-  migration stops the container.
-- **Downgrade guard:** if the database holds migrations newer than the image (you started an
-  older tag after upgrading) the app refuses to start and prints the unknown migration names.
-  Running old code on a newer schema is not supported. Roll back by either starting the newer
-  image again, or restoring the pre-upgrade `pg_dump` into an empty database and then starting
-  the older tag.
-- Rollback of the **app image only** is safe when no new migration was applied (the release notes
-  say whether a release contains migrations).
-
-## Common failures
-
-| Symptom                                                    | Cause / fix                                                                                               |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Container restarts, log says "Refusing to start ... newer" | Downgrade guard, see above                                                                                |
-| Log "The database is not reachable after N attempts"       | Wrong `DATABASE_URL`/password or db unhealthy; `docker compose logs db`                                   |
-| `/readyz` 503                                              | Database down; app recovers automatically                                                                 |
-| Clients keep getting `410 resync_required`                 | Expected once after a restore or after being offline longer than tombstone retention                      |
-| `ot_job_last_success_timestamp_seconds` stale              | Job failing: Admin Status shows the failed run, `docker compose logs app \| grep '"job"'`                 |
-| Push not delivered                                         | `ot_push_provider_results_total{result="rejected"}`: check VAPID/Expo credentials; `gone` is normal churn |
-| Restore says "not a fresh server"                          | Restore needs an empty installation; create a new one (`down --volumes` on a scratch stack)               |
+Upgrading and the downgrade policy are covered in [Upgrades](./upgrades.md); problems in [Troubleshooting](./troubleshooting.md).

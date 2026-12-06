@@ -28,7 +28,7 @@ Content from **Bring!** (Bring! Labs AG) or any other proprietary shopping-list 
 no item names/lists taken from its catalog, no category structure copied from it, no icons, illustrations,
 traces, screenshots, colour schemes or brand assets, and no translations lifted from it. Contributors must write
 their own entries and drawings. Reviewers reject and revert anything suspected of being copied, and the
-contributor must confirm originality in the pull request checklist (see `docs/catalog/README.md`).
+contributor must confirm originality in the pull request checklist (see `website/developers/catalog.md`).
 
 ## Third-party material
 
