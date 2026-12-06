@@ -1,3 +1,8 @@
+---
+title: Notifications and push
+description: Web Push (VAPID), Expo push for iOS and Android, privacy and troubleshooting.
+---
+
 # Notifications and push
 
 OpenTrolley can notify household members about changes to shared lists. Push is
@@ -109,7 +114,7 @@ registrations never contacts Expo.
   `platform`), `DELETE /api/v1/push/expo/registrations/{id}`. Registration is per
   user and device on this server; each server profile in the mobile app registers
   independently (NOTIFY-06). Tokens are never global identities and never logged.
-- **Mobile client** (details and device checklist in `docs/mobile.md`): the app asks for the OS permission only after the user opts in on the Notifications screen of a server, registers and re-registers (token rotation, sign-in) per profile, unregisters on sign-out, profile removal and opt-out, and exposes the global/per-event/`includeNames` preferences. Taps open the list of the matching stored profile. Builds need an EAS project (`EAS_PROJECT_ID`) and, on Android, Firebase credentials; without them push is disabled in the app with an explanation.
+- **Mobile client** (details and device checklist in [Mobile app](/developers/mobile)): the app asks for the OS permission only after the user opts in on the Notifications screen of a server, registers and re-registers (token rotation, sign-in) per profile, unregisters on sign-out, profile removal and opt-out, and exposes the global/per-event/`includeNames` preferences. Taps open the list of the matching stored profile. Builds need an EAS project (`EAS_PROJECT_ID`) and, on Android, Firebase credentials; without them push is disabled in the app with an explanation.
 - `EXPO_ACCESS_TOKEN` (optional, secret) is needed only if "enhanced push
   security" is enabled for your Expo project.
 - Messages are chunked per the Expo SDK. Tickets are stored and receipts are read

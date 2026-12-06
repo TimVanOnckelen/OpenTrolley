@@ -9,7 +9,7 @@ suggestions, categories and item icons. It works fully offline: clients bundle o
 - Artwork (all SVG icons): **CC-BY-4.0**, attribution "OpenTrolley contributors".
 - Code: MIT.
 
-Full provenance: [`packages/catalog/PROVENANCE.md`](../../packages/catalog/PROVENANCE.md).
+Full provenance: [`packages/catalog/PROVENANCE.md`](https://github.com/TimVanOnckelen/OpenTrolley/blob/main/packages/catalog/PROVENANCE.md).
 
 **Copying content from Bring! (or any proprietary list app) is prohibited**: no names, category structures,
 icons, illustrations, translations or brand assets. Everything must be original work.
