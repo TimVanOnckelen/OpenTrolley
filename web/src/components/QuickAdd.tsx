@@ -32,6 +32,7 @@ export function QuickAdd({ listId }: { listId: string }) {
   const { t, locale, formatNumber } = useI18n();
   const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
+  const inFlight = useRef(new Set<string>());
   const listboxId = useId();
   const [text, setText] = useState("");
   const [active, setActive] = useState(-1);
@@ -49,6 +50,7 @@ export function QuickAdd({ listId }: { listId: string }) {
     sendText: string,
     categoryId: string | null,
     onDuplicate?: "merge" | "duplicate",
+    typed: string = text,
   ) {
     const result = await quickAdd.mutateAsync({
       text: sendText,
@@ -66,7 +68,8 @@ export function QuickAdd({ listId }: { listId: string }) {
       return;
     }
     setDup(null);
-    setText("");
+    // Only clear what this submission sent: the user may already be typing the next item.
+    setText((current) => (current === typed ? "" : current));
     setActive(-1);
     toast.show({
       message: t(result.response.merged ? "quick.merged" : "quick.added", {
@@ -79,8 +82,14 @@ export function QuickAdd({ listId }: { listId: string }) {
   }
 
   const add = (sendText: string, categoryId: string | null) => {
-    if (quickAdd.isPending) return;
-    void submit(sendText, categoryId).catch(() => undefined);
+    // Ignore a repeat of a submission that is still in flight (double Enter or double tap),
+    // but never drop a different item typed while an earlier one is being saved.
+    const key = `${sendText}\u0000${categoryId ?? ""}`;
+    if (inFlight.current.has(key)) return;
+    inFlight.current.add(key);
+    void submit(sendText, categoryId, undefined, text)
+      .catch(() => undefined)
+      .finally(() => inFlight.current.delete(key));
   };
 
   const addSuggestion = (s: Suggestion) =>
@@ -151,8 +160,6 @@ export function QuickAdd({ listId }: { listId: string }) {
         <Button
           type="submit"
           startIcon={<Icon name="plus" size={20} />}
-          loading={quickAdd.isPending}
-          loadingLabel={t("common.loading")}
           disabled={!query}
         >
           {t("quick.add")}

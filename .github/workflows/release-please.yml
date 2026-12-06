@@ -67,8 +67,11 @@ jobs:
     concurrency:
       group: mobile-store-build
       cancel-in-progress: false
+    # mobile-build.yml's apk job asks for contents: write. GitHub validates every job of a
+    # called workflow against the caller's grant, even jobs that will be skipped, and refuses
+    # to start the whole workflow (startup_failure) when the grant is narrower.
     permissions:
-      contents: read
+      contents: write
     secrets: inherit
     uses: ./.github/workflows/mobile-build.yml
     with:
