@@ -308,6 +308,32 @@ describe("resolveNotificationTarget", () => {
     ).toEqual({ kind: "list", profileId: WORK.id, listId: LIST });
   });
 
+  it("matches by origin when the stored profile has a sub-path", () => {
+    const SUB = { ...WORK, url: "https://work.example.com/trolley" };
+    expect(
+      resolveNotificationTarget(
+        { ...data, server: "https://WORK.example.com" },
+        [HOME, SUB],
+        { [HOME.id]: true, [SUB.id]: true },
+      ),
+    ).toEqual({ kind: "list", profileId: SUB.id, listId: LIST });
+  });
+
+  it("same origin twice: needs exactly one signed-in profile", () => {
+    const A = { ...WORK, id: "a", url: "https://x.example.com/a" };
+    const B = { ...WORK, id: "b", url: "https://x.example.com/b" };
+    const d = { ...data, server: "https://x.example.com" };
+    expect(resolveNotificationTarget(d, [A, B], { a: true, b: true })).toEqual({
+      kind: "ignore",
+      reason: "ambiguous",
+    });
+    expect(resolveNotificationTarget(d, [A, B], { b: true })).toEqual({
+      kind: "list",
+      profileId: "b",
+      listId: LIST,
+    });
+  });
+
   it("ignores a server that is not stored and malformed server values", () => {
     const signed = { [HOME.id]: true };
     expect(

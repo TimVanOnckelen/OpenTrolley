@@ -67,6 +67,8 @@ export type PushPayload = {
     kind: "list" | "household";
     listId: string | null;
     counts: DeliverySummary["counts"];
+    /** Origin of PUBLIC_URL; lets clients with several profiles pick the right one. */
+    server?: string;
   };
 };
 
@@ -83,6 +85,8 @@ export function buildPayload(input: {
   listId: string | null;
   listName: string;
   summary: DeliverySummary;
+  /** Configured PUBLIC_URL; only its origin is sent. */
+  publicUrl?: string | undefined;
 }): PushPayload {
   const entries = eventTypes
     .map((type) => [type, input.summary.counts[type] ?? 0] as const)
@@ -113,6 +117,16 @@ export function buildPayload(input: {
       kind: input.listId ? "list" : "household",
       listId: input.listId,
       counts: input.summary.counts,
+      ...serverField(input.publicUrl),
     },
   };
+}
+
+function serverField(publicUrl: string | undefined): { server?: string } {
+  if (!publicUrl) return {};
+  try {
+    return { server: new URL(publicUrl).origin };
+  } catch {
+    return {};
+  }
 }

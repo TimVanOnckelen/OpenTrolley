@@ -25,13 +25,20 @@ function expoMajor() {
       /* try the next location (workspace hoisting) */
     }
   }
-  return 0;
+  // Never fall back to 0: that would make versionCode drop below earlier releases.
+  throw new Error("[app.config] cannot determine the installed Expo SDK major");
 }
 
 function versionCodeFromVersion(version) {
+  // Pre-release/build suffixes ("1.2.3-beta.1") do not change the code.
   const [major, minor, patch] = version
+    .split(/[-+]/)[0]
     .split(".")
     .map((n) => parseInt(n, 10) || 0);
+  if (minor > 99 || patch > 99 || major > 999)
+    throw new Error(
+      `[app.config] version ${version} exceeds versionCode range`,
+    );
   return expoMajor() * 10000000 + major * 10000 + minor * 100 + patch;
 }
 
@@ -63,7 +70,7 @@ module.exports = ({ config }) => {
     ios: {
       ...config.ios,
       bundleIdentifier: APP_ID,
-      buildNumber: version,
+      buildNumber: version.split(/[-+]/)[0],
     },
     android: {
       ...config.android,

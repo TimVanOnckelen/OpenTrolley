@@ -38,7 +38,10 @@ an event type that is switched off is never queued for that user.
 ## Payload (minimum content, NOTIFY-08)
 
 A payload contains the list name as title, a generic count line as body and an
-opaque `data` object (`{ v, kind, listId, counts }`). Item names appear in the
+opaque `data` object (`{ v, kind, listId, counts, server? }`). `server` is the
+origin of the configured `PUBLIC_URL` (scheme, host, port; no path) and is only
+present when `PUBLIC_URL` is set; the mobile app uses it to open the right
+server profile when several are signed in. Item names appear in the
 body only if the recipient enabled `includeNames` (at most three names). Notes,
 quantities, e-mail addresses, passwords, session/invitation/recovery tokens and
 links are never included. The list name and (optionally) item names do pass

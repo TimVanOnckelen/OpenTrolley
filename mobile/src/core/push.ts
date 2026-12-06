@@ -228,10 +228,14 @@ export class PushManager {
     token?: string,
   ): Promise<Record<string, PushStatus>> {
     const out: Record<string, PushStatus> = {};
-    for (const p of profiles) {
-      if (!this.isSignedIn(p.id)) continue;
-      out[p.id] = await this.for(p).sync(token);
-    }
+    // In parallel so one unreachable server does not delay the others.
+    await Promise.all(
+      profiles
+        .filter((p) => this.isSignedIn(p.id))
+        .map(async (p) => {
+          out[p.id] = await this.for(p).sync(token);
+        }),
+    );
     return out;
   }
 }
@@ -250,7 +254,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * Resolves the opaque `data` of a tapped notification to a stored profile.
  * Payload shape: `{ v, kind: "list" | "household", listId, counts, server? }`.
- * The server may add its public URL as `server`; it must then match a stored
+ * The server adds the origin of its PUBLIC_URL as `server`; it must then match a stored
  * profile. Without it the target is only unambiguous when exactly one signed-in
  * profile exists. Never trusts the payload to pick a profile that is not stored
  * and never produces a URL, only ids.
@@ -273,12 +277,27 @@ export function resolveNotificationTarget(
 
   let profile: ServerProfile | undefined;
   if (d["server"] !== undefined) {
+    // The server sends its PUBLIC_URL origin; stored profile urls may carry a
+    // sub-path, so compare origins (both normalised). Several profiles on one
+    // origin are only unambiguous when exactly one of them is signed in.
     const n =
       typeof d["server"] === "string"
         ? normalizeServerUrl(d["server"])
         : undefined;
     if (!n?.ok) return { kind: "ignore", reason: "malformed" };
-    profile = profiles.find((p) => p.url === n.url);
+    const origin = new URL(n.url).origin;
+    const matches = profiles.filter((p) => {
+      try {
+        return new URL(p.url).origin === origin;
+      } catch {
+        return false;
+      }
+    });
+    if (matches.length > 1) {
+      const live = matches.filter((p) => signedIn[p.id] === true);
+      if (live.length !== 1) return { kind: "ignore", reason: "ambiguous" };
+      profile = live[0];
+    } else profile = matches[0];
   } else {
     const candidates = profiles.filter((p) => signedIn[p.id] === true);
     if (candidates.length > 1) return { kind: "ignore", reason: "ambiguous" };

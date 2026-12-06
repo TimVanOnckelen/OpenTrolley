@@ -45,6 +45,22 @@ describe("notification payload (pure)", () => {
       summary: { counts: { item_added: 2, item_checked: 3 } },
     });
     expect(mixed.body).toBe("5 changes");
+    expect(mixed.data).not.toHaveProperty("server");
+  });
+
+  it("adds only the PUBLIC_URL origin as data.server when configured", () => {
+    const input = {
+      listId: null,
+      listName: "x",
+      summary: { counts: { item_added: 1 } },
+    };
+    expect(
+      buildPayload({ ...input, publicUrl: "https://a.example:8443/sub/path/" })
+        .data.server,
+    ).toBe("https://a.example:8443");
+    expect(
+      buildPayload({ ...input, publicUrl: "not a url" }).data,
+    ).not.toHaveProperty("server");
   });
 });
 

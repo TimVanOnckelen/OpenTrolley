@@ -131,9 +131,23 @@ export default function NotificationsScreen() {
   }, [id]);
 
   useEffect(() => {
+    // Never show another profile's state while this one loads.
+    setStatus(null);
+    setPrefs(null);
+    setNote(null);
     if (!id || !signedIn) return;
-    void app.push(id).status().then(setStatus);
+    let cancelled = false;
+    void app
+      .push(id)
+      .status()
+      .then((s) => {
+        if (!cancelled) setStatus(s);
+      })
+      .catch(() => undefined);
     void loadPrefs();
+    return () => {
+      cancelled = true;
+    };
   }, [id, signedIn, loadPrefs]);
 
   if (!profile || !id)
