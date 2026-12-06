@@ -1,6 +1,6 @@
 {
   "name": "@opentrolley/backend",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Fastify and Prisma API, workers, and server placeholder for OpenTrolley.",
   "type": "module",

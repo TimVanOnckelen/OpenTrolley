@@ -1,6 +1,6 @@
 {
   "name": "@opentrolley/web",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Member-facing OpenTrolley PWA (React, Vite, React Router).",
   "type": "module",

@@ -1,6 +1,6 @@
 {
   "name": "@opentrolley/api-client",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Generated OpenAPI TypeScript types and typed client for the OpenTrolley REST API.",
   "private": true,
   "license": "MIT",

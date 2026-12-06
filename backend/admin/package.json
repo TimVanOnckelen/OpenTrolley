@@ -1,6 +1,6 @@
 {
   "name": "@opentrolley/backend-admin",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Administration UI served by the OpenTrolley application at /admin (React, Vite).",
   "type": "module",
