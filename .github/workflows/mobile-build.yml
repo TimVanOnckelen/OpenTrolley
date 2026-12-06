@@ -1,0 +1,165 @@
+name: Mobile build
+
+# EAS builds of the iOS/Android apps. Chained from release-please.yml via workflow_call
+# (events from GITHUB_TOKEN-created releases do not trigger other workflows) and runnable
+# manually. Store credentials and signing assets live in EAS / repository secrets, never in
+# the repository. Without the EXPO_TOKEN secret every job is skipped with a notice, so forks
+# and fresh installs still get a working release pipeline.
+on:
+  workflow_call:
+    inputs:
+      tag_name:
+        description: Release tag to build (e.g. v1.2.3). Omit to build the calling ref.
+        type: string
+        required: false
+      target:
+        description: "store (iOS + Android production build, submitted to the stores) or apk (sideloadable Android APK attached to the release)"
+        type: string
+        required: true
+    secrets:
+      EXPO_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform for a manual (non-store) build
+        required: true
+        default: all
+        type: choice
+        options: [all, ios, android]
+      profile:
+        description: EAS build profile (see mobile/eas.json)
+        required: true
+        default: preview
+        type: choice
+        options: [production, preview, development]
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Check EAS configuration
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag_name || '' }}
+          sparse-checkout: mobile/eas.json
+          sparse-checkout-cone-mode: false
+      - id: check
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::notice title=Mobile build skipped::The EXPO_TOKEN repository secret is not set."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          elif [ ! -f mobile/eas.json ]; then
+            echo "::warning title=Mobile build skipped::mobile/eas.json does not exist."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  manual:
+    name: Manual EAS build
+    needs: prepare
+    if: ${{ github.event_name == 'workflow_dispatch' && needs.prepare.outputs.enabled == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: expo/expo-github-action@5273c2136bd09c2a341fe3340d3e767ce5a13015 # 9.0.2
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - name: Build without store submission
+        working-directory: mobile
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          PROFILE: ${{ inputs.profile }}
+        run: eas build --platform "$PLATFORM" --profile "$PROFILE" --non-interactive --no-wait
+
+  store:
+    name: Build and submit to the App Store and Google Play
+    needs: prepare
+    if: ${{ inputs.target == 'store' && needs.prepare.outputs.enabled == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag_name || '' }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Last gate before the store build: drift from the Expo SDK's bundled native module
+      # versions only crashes in the released binary.
+      - name: Check dependency versions match the Expo SDK
+        working-directory: mobile
+        run: npx expo install --check
+      - uses: expo/expo-github-action@5273c2136bd09c2a341fe3340d3e767ce5a13015 # 9.0.2
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      # Store credentials (App Store Connect API key, Google service account, signing keys)
+      # are stored in EAS and referenced by mobile/eas.json; nothing sensitive is checked in.
+      - name: Build and submit
+        working-directory: mobile
+        run: eas build --platform all --profile production --non-interactive --auto-submit
+
+  apk:
+    name: Build the sideloadable Android APK
+    needs: prepare
+    if: ${{ inputs.target == 'apk' && needs.prepare.outputs.enabled == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag_name || '' }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Check dependency versions match the Expo SDK
+        working-directory: mobile
+        run: npx expo install --check
+      - uses: expo/expo-github-action@5273c2136bd09c2a341fe3340d3e767ce5a13015 # 9.0.2
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - name: Build APK (mobile/eas.json "apk" profile)
+        working-directory: mobile
+        run: |
+          eas build \
+            --platform android \
+            --profile apk \
+            --non-interactive \
+            --wait \
+            --json > "$RUNNER_TEMP/eas-build.json"
+          url=$(jq -r '.[0].artifacts.buildUrl // .[0].artifacts.applicationArchiveUrl // empty' "$RUNNER_TEMP/eas-build.json")
+          if [ -z "$url" ]; then
+            echo "::error::EAS build finished without an artifact URL"
+            cat "$RUNNER_TEMP/eas-build.json"
+            exit 1
+          fi
+          echo "ARTIFACT_URL=$url" >> "$GITHUB_ENV"
+      - name: Attach APK and checksum to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ inputs.tag_name }}
+        run: |
+          apk="$RUNNER_TEMP/opentrolley-${TAG_NAME#v}.apk"
+          curl -fsSL "$ARTIFACT_URL" -o "$apk"
+          (cd "$RUNNER_TEMP" && sha256sum "$(basename "$apk")" > "$(basename "$apk").sha256")
+          gh release upload "$TAG_NAME" -R "$GITHUB_REPOSITORY" --clobber "$apk" "$apk.sha256"

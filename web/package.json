@@ -12,8 +12,8 @@
     "test": "vitest run --dir src"
   },
   "dependencies": {
-    "@opentrolley/api-client": "^0.0.0",
-    "@opentrolley/catalog": "^0.0.0",
+    "@opentrolley/api-client": "*",
+    "@opentrolley/catalog": "*",
     "@opentrolley/design-tokens": "*",
     "@opentrolley/sync": "*",
     "@opentrolley/ui": "*",

@@ -1,0 +1,4 @@
+# Reviewed oasdiff false positives for scripts/check-api-breaking.sh.
+# One line per ignored finding, copied from oasdiff's output (see `oasdiff breaking --help`).
+# Add a line only after a maintainer confirmed the change cannot break a supported client,
+# and explain why in a preceding comment.

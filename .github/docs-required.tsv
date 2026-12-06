@@ -1,0 +1,15 @@
+# Used by scripts/check-docs-required.sh (CI job "docs-required").
+# For a PR containing a `feat` commit/title: when a changed file matches the code
+# pattern (extended regex), at least one changed file must match the docs pattern.
+# Columns (tab separated): code pattern <TAB> docs pattern <TAB> hint (see AGENTS.md "Documentation").
+^(packages/sync/|backend/src/modules/(sync|ws)/)	^(docs/sync-protocol\.md)$	docs/sync-protocol.md
+^backend/src/modules/backup/	^docs/(backup-format|operations)\.md$	docs/backup-format.md or docs/operations.md
+^backend/prisma/	^docs/(operations|backup-format)\.md$	docs/operations.md
+^(backend/src/config\.ts|Dockerfile|docker-compose[^/]*\.yml|deploy/)	^docs/deployment\.md$	docs/deployment.md
+^backend/src/modules/notifications/	^docs/notifications\.md$	docs/notifications.md
+^(backend/src/(metrics|logging)\.ts|backend/src/modules/(admin|jobs|health|settings)/)	^docs/operations\.md$	docs/operations.md
+^mobile/	^docs/mobile\.md$	docs/mobile.md
+^packages/catalog/	^docs/catalog/	docs/catalog/README.md
+^(e2e/|\.github/workflows/ci\.yml|scripts/test-)	^docs/testing\.md$	docs/testing.md
+^(\.github/workflows/(release-please|docker-publish|docker-dev|mobile-build)\.yml|\.github/release-please-config\.json)	^docs/releasing\.md$	docs/releasing.md
+^(packages/design-tokens/src|packages/ui/src)	^docs/design/STYLE_GUIDE\.md$	docs/design/STYLE_GUIDE.md

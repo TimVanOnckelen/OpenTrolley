@@ -71,7 +71,9 @@ TEST_DATABASE_URL=postgresql://opentrolley:opentrolley@localhost:5433/opentrolle
 ### Run the production stack
 
 ```sh
-docker compose up --build   # app + PostgreSQL on http://127.0.0.1:3000
+docker compose up -d   # pulls the published image; app + PostgreSQL on http://127.0.0.1:3000
+# build from source instead:
+# docker compose -f docker-compose.yml -f docker-compose.build.yml up --build
 ```
 
 See [docs/deployment.md](docs/deployment.md) for configuration, HTTPS/Caddy and trusted-proxy guidance.

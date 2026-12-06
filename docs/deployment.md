@@ -5,10 +5,10 @@ OpenTrolley ships as one container image (API, web PWA and `/admin`) plus Postgr
 ## Quick start
 
 ```sh
-docker compose up --build
+docker compose up -d
 ```
 
-This starts PostgreSQL and the app with documented defaults and publishes the app on
+This pulls the published image (`ghcr.io/timvanonckelen/opentrolley`) and starts PostgreSQL and the app with documented defaults and publishes the app on
 `http://127.0.0.1:3000` (loopback only). Open it to run the one-time setup that creates the
 first owner and household. Setup is unauthenticated and first-come, first-served, so complete it
 before exposing the server beyond loopback. The database is never published on the host.
@@ -17,32 +17,40 @@ For anything beyond evaluation, generate real secrets and put the app behind HTT
 
 ```sh
 PUBLIC_URL=https://lists.example.com deploy/generate-env.sh   # writes .env (mode 600)
-docker compose up -d --build
+docker compose up -d
 ```
+
+To build the image from source instead of pulling it, add the build overlay:
+`docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
+
+Production installs should pin a released version rather than the moving `latest` tag
+(`OPENTROLLEY_VERSION=0.3.1` in `.env`). Each GitHub release attaches a `docker-compose.yml`
+already pinned to that version.
 
 ## Configuration
 
-| Variable                                           | Default                   | Purpose                                                                     |
-| -------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------- |
-| `DATABASE_URL`                                     | (set by compose)          | PostgreSQL connection string                                                |
-| `POSTGRES_PASSWORD`                                | `opentrolley`             | Database password used by compose. Set a random value for real deployments. |
-| `PUBLIC_URL`                                       | `http://localhost:3000`   | Public URL. An `https://` URL turns on `Secure` / `__Host-` cookies.        |
-| `TRUST_PROXY`                                      | `false`                   | See "Trusted proxies" below                                                 |
-| `SESSION_SECRET`                                   | generated                 | HMAC secret for CSRF tokens, 32+ chars. Generated into `/data/secrets.json` |
-| `COOKIE_SECURE`                                    | derived from `PUBLIC_URL` | Force the cookie `Secure` flag on or off                                    |
-| `DATA_DIR`                                         | `/data`                   | Application data (generated secrets). Mounted volume `app-data`             |
-| `RUN_MIGRATIONS`                                   | `true`                    | Run `prisma migrate deploy` on start                                        |
-| `LOG_LEVEL`                                        | `info`                    | pino level; secrets, tokens and cookies are redacted                        |
-| `METRICS_ENABLED` / `METRICS_TOKEN`                | `false` / unset           | Prometheus `/metrics` (see operations.md)                                   |
-| `BACKUP_MAX_BYTES`                                 | `134217728`               | Largest accepted backup upload on restore                                   |
-| `DB_CONNECT_MAX_WAIT_SECONDS`                      | `60`                      | How long to wait for PostgreSQL at start                                    |
-| `LOG_CLIENT_IP`                                    | `false`                   | Include client IPs in request logs                                          |
-| `SHUTDOWN_TIMEOUT_MS`                              | `10000`                   | Max time to drain requests on SIGTERM                                       |
-| `LOGIN_RATE_LIMIT_MAX` / `_WINDOW_SECONDS`         | `10` / `60`               | Per-client limit on login, setup and refresh                                |
-| `ACCESS_TOKEN_TTL_MINUTES`                         | `15`                      | Mobile access token lifetime                                                |
-| `REFRESH_TOKEN_TTL_DAYS`                           | `90`                      | Mobile refresh token lifetime                                               |
-| `WEB_SESSION_TTL_HOURS` / `WEB_SESSION_IDLE_HOURS` | `720` / `336`             | Absolute and idle web session lifetime                                      |
-| `WEB_DIST_DIR` / `ADMIN_DIST_DIR`                  | image paths               | Built PWA / admin UI. Missing directories are tolerated                     |
+| Variable                                           | Default                   | Purpose                                                                          |
+| -------------------------------------------------- | ------------------------- | -------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                     | (set by compose)          | PostgreSQL connection string                                                     |
+| `OPENTROLLEY_VERSION`                              | `latest`                  | Image tag of `ghcr.io/timvanonckelen/opentrolley`. Pin a release (e.g. `0.3.1`). |
+| `POSTGRES_PASSWORD`                                | `opentrolley`             | Database password used by compose. Set a random value for real deployments.      |
+| `PUBLIC_URL`                                       | `http://localhost:3000`   | Public URL. An `https://` URL turns on `Secure` / `__Host-` cookies.             |
+| `TRUST_PROXY`                                      | `false`                   | See "Trusted proxies" below                                                      |
+| `SESSION_SECRET`                                   | generated                 | HMAC secret for CSRF tokens, 32+ chars. Generated into `/data/secrets.json`      |
+| `COOKIE_SECURE`                                    | derived from `PUBLIC_URL` | Force the cookie `Secure` flag on or off                                         |
+| `DATA_DIR`                                         | `/data`                   | Application data (generated secrets). Mounted volume `app-data`                  |
+| `RUN_MIGRATIONS`                                   | `true`                    | Run `prisma migrate deploy` on start                                             |
+| `LOG_LEVEL`                                        | `info`                    | pino level; secrets, tokens and cookies are redacted                             |
+| `METRICS_ENABLED` / `METRICS_TOKEN`                | `false` / unset           | Prometheus `/metrics` (see operations.md)                                        |
+| `BACKUP_MAX_BYTES`                                 | `134217728`               | Largest accepted backup upload on restore                                        |
+| `DB_CONNECT_MAX_WAIT_SECONDS`                      | `60`                      | How long to wait for PostgreSQL at start                                         |
+| `LOG_CLIENT_IP`                                    | `false`                   | Include client IPs in request logs                                               |
+| `SHUTDOWN_TIMEOUT_MS`                              | `10000`                   | Max time to drain requests on SIGTERM                                            |
+| `LOGIN_RATE_LIMIT_MAX` / `_WINDOW_SECONDS`         | `10` / `60`               | Per-client limit on login, setup and refresh                                     |
+| `ACCESS_TOKEN_TTL_MINUTES`                         | `15`                      | Mobile access token lifetime                                                     |
+| `REFRESH_TOKEN_TTL_DAYS`                           | `90`                      | Mobile refresh token lifetime                                                    |
+| `WEB_SESSION_TTL_HOURS` / `WEB_SESSION_IDLE_HOURS` | `720` / `336`             | Absolute and idle web session lifetime                                           |
+| `WEB_DIST_DIR` / `ADMIN_DIST_DIR`                  | image paths               | Built PWA / admin UI. Missing directories are tolerated                          |
 
 ## Data and volumes
 
@@ -76,11 +84,21 @@ Production requires HTTPS; the app itself speaks plain HTTP and expects a TLS-te
 ```sh
 # .env: PUBLIC_URL=https://lists.example.com
 # edit deploy/Caddyfile to use your hostname
-docker compose -f docker-compose.yml -f deploy/docker-compose.caddy.yml up -d --build
+docker compose -f docker-compose.yml -f deploy/docker-compose.caddy.yml up -d
 ```
 
 The override removes the host port mapping of the app so only Caddy is reachable, and sets
 `TRUST_PROXY=1`.
+
+### Cloudflare Tunnel
+
+`deploy/docker-compose.tunnel.yml` runs `cloudflared` instead of Caddy, so no inbound ports are
+needed. Create a tunnel in Cloudflare Zero Trust, point its public hostname at `http://app:3000`
+and start the stack with the token:
+
+```sh
+CLOUDFLARE_TUNNEL_TOKEN=... docker compose -f docker-compose.yml -f deploy/docker-compose.tunnel.yml up -d
+```
 
 ### Any other proxy (nginx, Traefik, HAProxy, ...)
 
