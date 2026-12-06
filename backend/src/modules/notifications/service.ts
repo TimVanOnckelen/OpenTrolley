@@ -400,6 +400,7 @@ export class NotificationService {
       listId: row.listId,
       listName: row.listName,
       summary: prefs.includeNames ? summary : { counts: summary.counts },
+      publicUrl: this.config.publicUrl,
     });
     const failed: string[] = [];
     let lastError: string | null = null;

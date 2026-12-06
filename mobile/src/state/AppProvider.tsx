@@ -27,7 +27,9 @@ import {
 } from "../core/i18n";
 import { createProfileStorage, type ProfileStorage } from "../core/namespacing";
 import { ProfileStore, type ServerProfile } from "../core/profiles";
+import { PushManager, type PushRegistrar } from "../core/push";
 import { normalizeServerUrl } from "../core/url";
+import { createRegistrar } from "../platform/push";
 import { kvStore, secretStore } from "../platform/storage";
 import { discardReplica, rememberSignedInUser } from "../platform/syncRuntime";
 import {
@@ -69,6 +71,10 @@ interface AppContextValue {
   /** Token manager of a profile (used by the sync engine to renew access tokens). */
   tokens(profileId: string): TokenManager;
   storage(profileId: string): ProfileStorage;
+  /** Expo push registration of one profile (independent per server, NOTIFY-06). */
+  push(profileId: string): PushRegistrar;
+  /** Re-registers every signed-in, opted-in profile (app start, token rotation). */
+  syncPush(token?: string): Promise<void>;
   login(profileId: string, email: string, password: string): Promise<void>;
   logout(profileId: string): Promise<void>;
   /** Called when a session was revoked from the sessions screen for this device. */
@@ -99,6 +105,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [],
   );
   const runtimes = useRef(new Map<string, ProfileRuntime>());
+  const signedInRef = useRef<Record<string, boolean>>({});
   const [ready, setReady] = useState(false);
   const [, bump] = useState(0);
   const [signedIn, setSignedIn] = useState<Record<string, boolean>>({});
@@ -108,6 +115,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   });
   const systemScheme = useColorScheme();
 
+  signedInRef.current = signedIn;
   const refresh = useCallback(() => bump((n) => n + 1), []);
 
   const runtimeFor = useCallback((profile: ServerProfile): ProfileRuntime => {
@@ -123,6 +131,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     return rt;
   }, []);
+
+  const pushManager = useMemo(
+    () =>
+      new PushManager(
+        (profile) => createRegistrar(profile, runtimeFor(profile).api),
+        (id) => signedInRef.current[id] === true,
+      ),
+    [runtimeFor],
+  );
 
   useEffect(() => {
     void (async () => {
@@ -192,6 +209,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     async removeProfile(id) {
       const rt = runtimes.current.get(id);
+      const profile = store.get(id);
+      // Unregister the push token while the session can still authenticate (best effort).
+      if (profile && rt && (await rt.tokens.isSignedIn()))
+        await pushManager
+          .for(profile)
+          .disable()
+          .catch(() => undefined);
+      pushManager.forget(id);
       // Close the sync session and delete the local replica (the UI warned about unsynced work).
       await discardReplica(id);
       // Best-effort server-side logout so the session does not linger remotely.
@@ -219,6 +244,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return runtimeFor(profile).tokens;
     },
     storage: (profileId) => createProfileStorage(kvStore, profileId),
+    push(profileId) {
+      const profile = store.get(profileId);
+      if (!profile) throw new Error("Unknown profile");
+      return pushManager.for(profile);
+    },
+    async syncPush(token) {
+      await pushManager.syncAll(store.list(), token);
+    },
     async login(profileId, email, password) {
       const profile = store.get(profileId);
       if (!profile) throw new Error("Unknown profile");
@@ -230,10 +263,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Before the signed-in flag flips: the sync engine checks the user before pushing.
       await rememberSignedInUser(profileId, auth.user.id);
       setSignedIn((s) => ({ ...s, [profileId]: true }));
+      // The server drops registrations with the old session: register again if the user opted in.
+      signedInRef.current = { ...signedInRef.current, [profileId]: true };
+      void pushManager
+        .for(profile)
+        .sync(undefined, { force: true })
+        .catch(() => undefined);
     },
     async logout(profileId) {
       const profile = store.get(profileId);
       if (!profile) return;
+      // Remove this device's push registration while the session is still valid.
+      await pushManager
+        .for(profile)
+        .disable()
+        .catch(() => undefined);
       // Signing out removes the local replica; callers confirm unsynced changes first.
       await discardReplica(profileId);
       await runtimeFor(profile).api.logout();

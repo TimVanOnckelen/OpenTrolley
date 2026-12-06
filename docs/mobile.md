@@ -186,6 +186,68 @@ OS, build and deviations in the OT-020 issue.
     purged); the row shows "Not saved" and the banner offers Try again / Dismiss.
 12. Check Dutch and English wording and VoiceOver/TalkBack announcements for the banner (it is an alert).
 
+## Push notifications and build profiles (OT-022)
+
+### How it works
+
+- Settings -> a signed-in server -> **Notifications** shows an explanation of the data flow, then asks for the OS permission only when the user taps "Turn on push notifications". Nothing is requested at install or sign-in.
+- Registration is **per server profile** (NOTIFY-06): the device's Expo push token is POSTed to that profile's `POST /api/v1/push/expo/registrations` (with an install-scoped random `deviceId`) and the registration id is stored under `ot.<profileId>.push`. A profile never talks to another profile's server, and the stored record is ignored if its server URL no longer matches.
+- The token is re-registered on app start and whenever the OS rotates it (`addPushTokenListener`), for every signed-in profile that opted in. Signing in again re-registers (the server drops registrations with the session).
+- Signing out, removing a server and "Turn off on this device" call `DELETE /api/v1/push/expo/registrations/{id}` and clear the local record; an unreachable server never blocks sign-out (the server also deletes registrations when the session ends).
+- Preferences (global switch, per event type, `includeNames`) are the server's `GET/PUT /api/v1/notifications/preferences` for the signed-in user.
+- Android uses the notification channel `lists`. Foreground notifications show as banners without sound.
+- Tapping a notification (`data`: `{ v, kind, listId, counts }`) opens `/list/<listId>`. The target profile is chosen from stored profiles only: an optional `server` URL in the payload must match a stored profile; without it the target is unambiguous only when exactly one signed-in profile exists, otherwise the tap is ignored (the app just opens). If the profile is not signed in the login screen opens; a deleted list shows the normal "no longer exists" state. Logic and tests: `mobile/src/core/push.ts`.
+
+### Push needs your own EAS project
+
+Expo push tokens are issued per EAS project and Android additionally needs Firebase (FCM). The official build ships with its own project. **If you build the app yourself** (fork, self-hosted distribution) you need your own:
+
+1. `eas init` in `mobile/` (or create the project on expo.dev) and set `EAS_PROJECT_ID` (EAS environment variable, or in your shell for local builds). `app.config.js` writes it to `extra.eas.projectId`.
+2. Android: create a Firebase project, register the app id (`org.opentrolley.app`, or `.dev` for the development variant), download `google-services.json` and point `GOOGLE_SERVICES_JSON` at it (an EAS file variable works). Upload the FCM v1 service-account key with `eas credentials`.
+3. iOS: an Apple Developer account; `eas credentials` creates the APNs key. Push does not work on free personal teams.
+
+Without `EAS_PROJECT_ID` the app builds and runs normally; the Notifications screen explains that push is unavailable in this build and everything else (lists, sync, web notifications) keeps working.
+
+### Build profiles
+
+`mobile/app.config.js` extends `app.json`:
+
+- `APP_VARIANT=development` gives bundle id / package `org.opentrolley.app.dev` and the name "OpenTrolley (dev)" so it installs next to the release app (`npm run android:dev` / `ios:dev` in `mobile/`; needs a dev client, push needs its own Firebase client).
+- Version: `version` in `app.json` (semver) drives the iOS `buildNumber` and an Android `versionCode = SDKmajor * 10000000 + major * 10000 + minor * 100 + patch`, which only ever increases with the version.
+
+`mobile/eas.json`: `development` (dev client, internal, dev variant), `preview` (internal), `production` (store) and `apk` (production as a sideloadable APK). `appVersionSource` is `local`. `expo-dev-client` is included, so Expo Go is only suitable for non-push work; push and the camera permission strings must be verified in a dev/preview/production build.
+
+`npm run check:native-deps -w @opentrolley/mobile` (part of the mobile `build` script) fails when a native module is only installed transitively; add native packages with `npx expo install`, versions pinned to `expo/bundledNativeModules.json`.
+
+### Privacy
+
+Push is optional and off until the user enables it per server. When enabled, the server sends the notification (list name as title, a count line as body, optionally up to three item names if `includeNames` is on, plus `{ listId, kind, counts }`) to the Expo Push Service, which relays it to Apple (APNs) or Google (FCM); those three parties can read it, and they learn the device token. Notes, quantities, e-mail addresses and tokens are never included. The app sends no analytics and talks to Expo only through the OS push token fetch (`getExpoPushTokenAsync`). See `docs/notifications.md`.
+
+## Real-device manual test checklist (OT-022 acceptance)
+
+Needs a physical device per platform and a server with `NOTIFICATIONS_ENABLED=true`; use a dev/preview build with a configured `EAS_PROJECT_ID`.
+
+iOS (APNs via Expo):
+
+1. Install a preview/production build (not Expo Go). Sign in, open Settings -> Notifications, read the explanation, tap "Turn on push notifications" and allow. Status shows "Push is on".
+2. From a second user/browser add an item to a shared list; within about a minute (collapse window) a notification arrives with the list name. Own actions do not notify.
+3. Tap it with the app killed, backgrounded and foregrounded: the list opens each time.
+4. Deny the OS permission on a fresh install: the screen says notifications are blocked and offers "Open device settings"; enabling in system settings and returning works.
+5. Reinstall/restore or wait for token rotation, relaunch: the server shows one registration for the device, not two.
+
+Android (FCM):
+
+1. Repeat 1 to 3 with a build that includes `google-services.json`. Check the "Shopping lists" channel exists in system settings. On Android 13+ the permission prompt appears when enabling.
+2. Force-stop the app and send a change: the notification still arrives and the tap cold-starts into the list.
+
+Both platforms:
+
+- Two server profiles: enable on both, change a list on server A only; only A's notification arrives. Turn off on A: B still delivers. Removing profile A leaves B registered.
+- Sign out: the registration disappears (admin status shows the count dropping) and nothing arrives afterwards. Revoke the session from another device: same.
+- Toggle per-event types and "Show item names" and confirm the notification text changes after the next event.
+- Build without `EAS_PROJECT_ID`: the screen explains push is unavailable, no crash.
+- Tap a notification for a list deleted in the meantime: the app shows the "no longer exists" state, no crash.
+
 ## Known gaps / follow-ups
 
 - Auth endpoints are typed locally until the OpenAPI contract and generated client include them; `apiVersion`/`version` in the health response are optional and should be added by the backend.
@@ -195,3 +257,4 @@ OS, build and deviations in the OT-020 issue.
 - Item and list reordering uses move up/down buttons; long-press drag (needs `react-native-reanimated`) is not implemented.
 - Shopping mode and the list detail still poll the local replica (5 s / 15 s) in addition to WebSocket hints, which is cheap because it never hits the network.
 - OIDC sign-in on mobile is not part of this issue.
+- Push taps: the server payload carries no server identifier, so with two or more signed-in profiles a tap cannot be attributed and is ignored (the app opens). Adding the server's public URL as `data.server` in the backend payload makes the mobile resolver match it to a stored profile (already implemented). Real-device push delivery is only verified through the checklist above.

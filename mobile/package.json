@@ -8,9 +8,12 @@
     "start": "expo start",
     "ios": "expo start --ios",
     "android": "expo start --android",
-    "build": "tsc --noEmit -p tsconfig.json",
+    "build": "npm run check:native-deps && tsc --noEmit -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check:native-deps": "node scripts/check-native-peer-deps.mjs",
+    "android:dev": "APP_VARIANT=development expo run:android",
+    "ios:dev": "APP_VARIANT=development expo run:ios"
   },
   "dependencies": {
     "@opentrolley/api-client": "^0.0.0",
@@ -24,10 +27,13 @@
     "expo-camera": "~58.0.14",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
+    "expo-dev-client": "~58.0.22",
+    "expo-device": "~58.0.5",
     "expo-haptics": "~58.0.8",
     "expo-keep-awake": "~58.0.4",
     "expo-linking": "~58.0.17",
     "expo-localization": "~58.0.5",
+    "expo-notifications": "~58.1.11",
     "expo-router": "~58.0.34",
     "expo-secure-store": "~58.0.3",
     "expo-sqlite": "~58.0.18",

@@ -1,4 +1,5 @@
 import { listsEn, listsNl } from "./i18n.lists";
+import { pushEn, pushNl } from "./i18n.push";
 import { syncEn, syncNl } from "./i18n.sync";
 
 export const LOCALES = ["en", "nl"] as const;
@@ -106,6 +107,7 @@ const en = {
   "sessions.empty": "No other sessions.",
   ...listsEn,
   ...syncEn,
+  ...pushEn,
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -214,6 +216,7 @@ const nl: Record<MessageKey, string> = {
   "sessions.empty": "Geen andere sessies.",
   ...listsNl,
   ...syncNl,
+  ...pushNl,
 };
 
 export const dictionaries: Record<Locale, Record<MessageKey, string>> = {
