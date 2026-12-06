@@ -20,6 +20,10 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: "autoUpdate",
+      // Custom service worker (src/sw.ts): precaching + app-shell fallback + Web Push.
+      strategies: "injectManifest",
+      srcDir: "src",
+      filename: "sw.ts",
       includeAssets: ["icon.svg"],
       manifest: {
         name: "OpenTrolley",
@@ -46,16 +50,7 @@ export default defineConfig({
           },
         ],
       },
-      workbox: {
-        // Cache the app shell (precache) and fall back to it for client-side routes,
-        // but never serve the shell for API or admin requests.
-        navigateFallback: "/index.html",
-        navigateFallbackDenylist: [
-          /^\/api\//,
-          /^\/admin(\/|$)/,
-          /^\/healthz/,
-          /^\/readyz/,
-        ],
+      injectManifest: {
         globPatterns: ["**/*.{js,css,html,svg,webmanifest}"],
       },
     }),
