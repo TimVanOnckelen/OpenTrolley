@@ -1,4 +1,5 @@
 import { shoppingEn } from "./shopping.en.js";
+import { pushEn } from "./push.en.js";
 import { syncEn } from "./sync.en.js";
 
 export const en = {
@@ -103,6 +104,7 @@ export const en = {
   "notfound.title": "Page not found",
   ...shoppingEn,
   ...syncEn,
+  ...pushEn,
 } as const;
 
 export type MessageKey = keyof typeof en;

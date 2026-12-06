@@ -1,4 +1,12 @@
-import { Button, ErrorState, Icon, Spinner, TextField } from "@opentrolley/ui";
+import type { components } from "@opentrolley/api-client";
+import {
+  Button,
+  Checkbox,
+  ErrorState,
+  Icon,
+  Spinner,
+  TextField,
+} from "@opentrolley/ui";
 import {
   useEffect,
   useRef,
@@ -56,6 +64,14 @@ const KNOWN_ERRORS = new Set([
   "oidc_provider_error",
   "oidc_exchange_failed",
   "oidc_provider_unavailable",
+  "restore_requires_fresh_server",
+  "backup_invalid",
+  "backup_checksum_mismatch",
+  "backup_version_unsupported",
+  "backup_schema_newer",
+  "backup_encrypted",
+  "backup_decrypt_failed",
+  "payload_too_large",
 ]);
 
 /** Translates a stable API/redirect error code into a user-facing message. */
@@ -109,7 +125,209 @@ async function startOidc(
   return { ok: true };
 }
 
+type RestoreSummary = components["schemas"]["RestoreSummary"];
+
+/** Restore a household from a backup file onto a fresh server: dry run first, then restore. */
+function RestoreForm({ onBack }: { onBack: () => void }) {
+  const { t, formatDate } = useI18n();
+  const errorText = useErrorText();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [summary, setSummary] = useState<RestoreSummary | null>(null);
+  const request = useRef<{
+    backup: components["schemas"]["BackupFile"];
+    passphrase?: string;
+    ownerPassword: string;
+    restoreOidcLinks: boolean;
+  } | null>(null);
+
+  async function send(dryRun: boolean): Promise<RestoreSummary | null> {
+    const body = request.current;
+    if (!body) return null;
+    const {
+      data,
+      error: failure,
+      response,
+    } = await api().POST("/api/v1/setup/restore", {
+      body: { ...body, dryRun },
+    });
+    if (!data) {
+      setError(
+        errorText(
+          response.status === 413 ? "payload_too_large" : errorCode(failure),
+        ),
+      );
+      return null;
+    }
+    return data;
+  }
+
+  async function onCheck(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const file = form.get("file");
+    const password = String(form.get("ownerPassword"));
+    setError(null);
+    if (password !== String(form.get("ownerPasswordConfirm"))) {
+      setError(errorText("password_mismatch"));
+      return;
+    }
+    if (password.length < 10) {
+      setError(errorText("validation_error"));
+      return;
+    }
+    if (!(file instanceof File) || file.size === 0) {
+      setError(errorText("backup_invalid"));
+      return;
+    }
+    setBusy(true);
+    try {
+      let backup: components["schemas"]["BackupFile"];
+      try {
+        backup = JSON.parse(await file.text()) as typeof backup;
+      } catch {
+        setError(t("restore.unreadable"));
+        return;
+      }
+      const passphrase = String(form.get("passphrase") ?? "");
+      request.current = {
+        backup,
+        ...(passphrase ? { passphrase } : {}),
+        ownerPassword: password,
+        restoreOidcLinks: form.get("restoreOidcLinks") === "on",
+      };
+      setSummary(await send(true));
+    } catch {
+      setError(errorText("network_error"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onRestore() {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await send(false);
+      if (result) {
+        request.current = null;
+        navigate("/login");
+      }
+    } catch {
+      setError(errorText("network_error"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (summary) {
+    return (
+      <AuthCard title={t("restore.title")}>
+        <div className="stack">
+          <h2>{t("restore.summaryTitle")}</h2>
+          <p>
+            {t("restore.summaryHousehold", { name: summary.household.name })}
+          </p>
+          <p>
+            {t("restore.summaryMeta", {
+              date: formatDate(new Date(summary.backup.createdAt)),
+              version: summary.backup.appVersion,
+            })}
+          </p>
+          <ul>
+            {Object.entries(summary.counts).map(([name, count]) => (
+              <li key={name}>{t("restore.summaryCount", { name, count })}</li>
+            ))}
+          </ul>
+          {summary.warnings.length > 0 ? (
+            <>
+              <h3>{t("restore.warnings")}</h3>
+              <ul>
+                {summary.warnings.map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          <p>{t("restore.note")}</p>
+          <ErrorLine message={error} />
+          <Button
+            onClick={() => void onRestore()}
+            loading={busy}
+            loadingLabel={t("common.loading")}
+          >
+            {t("restore.confirm")}
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setSummary(null);
+              setError(null);
+            }}
+          >
+            {t("restore.editAgain")}
+          </Button>
+        </div>
+      </AuthCard>
+    );
+  }
+
+  return (
+    <AuthCard title={t("restore.title")} intro={t("restore.intro")}>
+      <form className="stack" onSubmit={onCheck}>
+        <TextField
+          label={t("restore.file")}
+          name="file"
+          type="file"
+          accept=".json,application/json"
+          required
+        />
+        <TextField
+          label={t("restore.passphrase")}
+          name="passphrase"
+          type="password"
+          autoComplete="off"
+          hint={t("restore.passphraseHint")}
+        />
+        <TextField
+          label={t("restore.ownerPassword")}
+          name="ownerPassword"
+          type="password"
+          autoComplete="new-password"
+          hint={t("restore.ownerPasswordHint")}
+          required
+        />
+        <TextField
+          label={t("restore.ownerPasswordConfirm")}
+          name="ownerPasswordConfirm"
+          type="password"
+          autoComplete="new-password"
+          required
+        />
+        <Checkbox label={t("restore.oidc")} name="restoreOidcLinks" />
+        <p className="ot-field__hint">{t("restore.oidcHint")}</p>
+        <p>{t("restore.note")}</p>
+        <ErrorLine message={error} />
+        <Button type="submit" loading={busy} loadingLabel={t("common.loading")}>
+          {t("restore.check")}
+        </Button>
+        <Button variant="secondary" onClick={onBack}>
+          {t("restore.back")}
+        </Button>
+      </form>
+    </AuthCard>
+  );
+}
+
 export function SetupPage() {
+  const { t } = useI18n();
+  const [restoring, setRestoring] = useState(false);
+  if (restoring) return <RestoreForm onBack={() => setRestoring(false)} />;
+  return <SetupForm onRestore={() => setRestoring(true)} />;
+}
+
+function SetupForm({ onRestore }: { onRestore: () => void }) {
   const { t } = useI18n();
   const errorText = useErrorText();
   const navigate = useNavigate();
@@ -173,6 +391,9 @@ export function SetupPage() {
         <ErrorLine message={error} />
         <Button type="submit" loading={busy} loadingLabel={t("common.loading")}>
           {t("setup.submit")}
+        </Button>
+        <Button variant="secondary" onClick={onRestore}>
+          {t("restore.link")}
         </Button>
       </form>
     </AuthCard>

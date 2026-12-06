@@ -116,6 +116,25 @@ const json = (status: number, body: unknown) =>
 const err = (status: number, code: string, message = code, details?: unknown) =>
   json(status, { error: { code, message, details } });
 
+const notifTypes = [
+  "member_changes",
+  "item_added",
+  "item_changed",
+  "item_checked",
+  "list_cleared",
+  "list_removed",
+];
+const notifPrefs = {
+  enabled: true,
+  includeNames: false,
+  events: Object.fromEntries(notifTypes.map((t) => [t, true])) as Record<
+    string,
+    boolean
+  >,
+  eventTypes: notifTypes,
+  serverEnabled: true,
+};
+
 export function installFakeServer(
   init: { role?: Role | null; lists?: ShoppingList[]; items?: Item[] } = {},
 ): FakeServer {
@@ -384,6 +403,20 @@ export function installFakeServer(
     }
 
     if (path.startsWith("/sync/")) return handleSync(path, method, url, body);
+    if (path === "/notifications/preferences") {
+      if (method === "PUT") {
+        const b = body as {
+          enabled?: boolean;
+          includeNames?: boolean;
+          events?: Record<string, boolean>;
+        };
+        if (b.enabled !== undefined) notifPrefs.enabled = b.enabled;
+        if (b.includeNames !== undefined)
+          notifPrefs.includeNames = b.includeNames;
+        Object.assign(notifPrefs.events, b.events);
+      }
+      return json(200, notifPrefs);
+    }
     if (path === "/auth/logout") {
       server.session.role = null;
       return json(200, {});

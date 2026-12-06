@@ -1,5 +1,6 @@
 import type { Dictionary } from "./en.js";
 import { shoppingNl } from "./shopping.nl.js";
+import { pushNl } from "./push.nl.js";
 import { syncNl } from "./sync.nl.js";
 
 export const nl: Dictionary = {
@@ -105,4 +106,5 @@ export const nl: Dictionary = {
   "notfound.title": "Pagina niet gevonden",
   ...shoppingNl,
   ...syncNl,
+  ...pushNl,
 };

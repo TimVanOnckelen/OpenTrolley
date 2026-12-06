@@ -27,8 +27,7 @@ export interface NotificationSpec {
   };
 }
 
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Same-origin path to open for a payload; only ever `/lists` or `/lists/<uuid>`. */
 export function targetUrl(data: PushData | undefined): string {
@@ -44,7 +43,8 @@ export function parsePush(text: string | null | undefined): PushMessage {
     const raw = JSON.parse(text) as Partial<PushMessage> | null;
     if (!raw || typeof raw !== "object") return fallback;
     return {
-      title: typeof raw.title === "string" && raw.title ? raw.title : "OpenTrolley",
+      title:
+        typeof raw.title === "string" && raw.title ? raw.title : "OpenTrolley",
       body: typeof raw.body === "string" ? raw.body : "",
       data: raw.data && typeof raw.data === "object" ? raw.data : {},
     };

@@ -48,7 +48,8 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = (event.notification.data as { url?: string } | null)?.url ?? "/lists";
+  const url =
+    (event.notification.data as { url?: string } | null)?.url ?? "/lists";
   event.waitUntil(
     handleNotificationClick(url, self.location.origin, {
       matchAll: () =>

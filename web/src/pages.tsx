@@ -14,6 +14,8 @@ import { Link } from "react-router";
 import { api, resetApiClient, unwrap } from "./api/client.js";
 import { useSession } from "./auth/AuthProvider.js";
 import { LOCALES, useI18n, type Locale } from "./i18n/index.js";
+import { NotificationSettings } from "./push/NotificationSettings.js";
+import { disablePush } from "./push/pushClient.js";
 import { wipeEverything } from "./sync/session.js";
 import { useReplicaView, useSync } from "./sync/SyncProvider.js";
 
@@ -36,6 +38,8 @@ export function SignOut() {
     const userId = session.user?.id;
     if (!userId) return;
     setBusy(true);
+    // Drop the push subscription while the session can still authorize the DELETE.
+    await disablePush(userId).catch(() => undefined);
     try {
       await unwrap(api().POST("/api/v1/auth/logout"));
     } catch {
@@ -131,6 +135,7 @@ export function SettingsPage() {
           ))}
         </select>
       </div>
+      <NotificationSettings />
       <SignOut />
     </>
   );
