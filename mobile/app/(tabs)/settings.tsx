@@ -187,6 +187,16 @@ function ServerCard({ profile }: { profile: ServerProfile }) {
             }
           />
           <Button
+            label={t("settings.notifications")}
+            variant="secondary"
+            onPress={() =>
+              router.push({
+                pathname: "/notifications",
+                params: { profileId: profile.id },
+              })
+            }
+          />
+          <Button
             label={t("settings.signOut")}
             variant="secondary"
             onPress={() =>

@@ -3,6 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { DataProvider } from "../src/data/DataProvider";
+import { PushRuntime } from "../src/platform/PushRuntime";
 import { AppProvider, useApp } from "../src/state/AppProvider";
 import { StateView } from "../src/ui/components";
 import { SnackbarProvider } from "../src/ui/Snackbar";
@@ -26,6 +27,10 @@ function Routes() {
       />
       <Stack.Screen name="login" options={{ title: t("login.title") }} />
       <Stack.Screen name="sessions" options={{ title: t("sessions.title") }} />
+      <Stack.Screen
+        name="notifications"
+        options={{ title: t("notif.title") }}
+      />
       <Stack.Screen name="list/[id]/index" options={{ title: "" }} />
       <Stack.Screen
         name="list/[id]/shop"
@@ -53,6 +58,7 @@ function Shell() {
       <StatusBar style={theme.mode === "dark" ? "light" : "dark"} />
       {/* Always mounted (navigation state survives sign-in); the query cache is swapped per server. */}
       <DataProvider profileId={activeProfile?.id ?? null}>
+        <PushRuntime />
         <Routes />
       </DataProvider>
     </>
