@@ -12,12 +12,14 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     concurrency:
       group: release-please-${{ github.ref }}
       cancel-in-progress: false
@@ -112,9 +114,12 @@ jobs:
           TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
           IMAGE: ${{ needs.publish-docker.outputs.image }}
           DIGEST: ${{ needs.publish-docker.outputs.digest }}
-          APK_RESULT: ${{ needs.build-apk.result }}
         run: |
           VERSION="${TAG_NAME#v}"
+          # build-apk reports "success" even when it was skipped for lack of EXPO_TOKEN,
+          # so look for the attached asset instead of trusting the job result.
+          if gh release view "$TAG_NAME" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
+            | grep -qxF "opentrolley-$VERSION.apk"; then APK_RESULT=success; else APK_RESULT=missing; fi
           MARKER='<!-- opentrolley-release-downloads -->'
           # Strip a previous run's section so a re-run does not duplicate it.
           gh release view "$TAG_NAME" -R "$GITHUB_REPOSITORY" --json body --jq .body \

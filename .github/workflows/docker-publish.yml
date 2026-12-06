@@ -130,10 +130,13 @@ jobs:
         with:
           images: ${{ steps.image.outputs.name }}
           flavor: latest=false
+          # `latest` only moves for a release (tag_name given, or a manual run on a tag).
+          # A manual run on a branch publishes a branch-named image and never `latest`.
           tags: |
-            type=semver,pattern={{version}},value=${{ inputs.tag_name }},enable=${{ !inputs.development }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag_name }},enable=${{ !inputs.development }}
-            type=raw,value=latest,enable=${{ !inputs.development }}
+            type=semver,pattern={{version}},value=${{ inputs.tag_name }},enable=${{ !inputs.development && (inputs.tag_name != '' || startsWith(github.ref, 'refs/tags/')) }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag_name }},enable=${{ !inputs.development && (inputs.tag_name != '' || startsWith(github.ref, 'refs/tags/')) }}
+            type=raw,value=latest,enable=${{ !inputs.development && (inputs.tag_name != '' || startsWith(github.ref, 'refs/tags/')) }}
+            type=ref,event=branch,enable=${{ !inputs.development && inputs.tag_name == '' && !startsWith(github.ref, 'refs/tags/') }}
             type=raw,value=dev,enable=${{ inputs.development }}
 
       - name: Create and push manifest list
@@ -141,10 +144,12 @@ jobs:
         env:
           IMAGE: ${{ steps.image.outputs.name }}
         run: |
-          # shellcheck disable=SC2046 # intentional word splitting of -t flags and digests
-          docker buildx imagetools create \
-            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf "$IMAGE@sha256:%s " *)
+          mapfile -t tag_args < <(jq -r '.tags[] | "-t", .' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          sources=()
+          for digest in *; do sources+=("$IMAGE@sha256:$digest"); done
+          [ "${#tag_args[@]}" -gt 0 ] || { echo "::error::no image tags were generated"; exit 1; }
+          [ "${#sources[@]}" -eq 2 ] || { echo "::error::expected 2 platform digests, found ${#sources[@]}"; exit 1; }
+          docker buildx imagetools create "${tag_args[@]}" "${sources[@]}"
 
       - name: Inspect image
         id: inspect

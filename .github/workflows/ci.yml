@@ -222,14 +222,20 @@ jobs:
       # tsc and the unit tests resolve modules more leniently than Metro does at EAS build
       # time; `expo export` runs the same bundling step without needing Xcode.
       - name: Verify Metro bundle (Android)
+        env:
+          EXPO_NO_TELEMETRY: "1"
         working-directory: mobile
         run: npx expo export --platform android --output-dir "$RUNNER_TEMP/expo-export-android"
       - name: Verify Metro bundle (iOS)
+        env:
+          EXPO_NO_TELEMETRY: "1"
         working-directory: mobile
         run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/expo-export-ios"
       # Expo pins native packages to the SDK; drift only crashes in released binaries.
       - name: Check dependency versions match the Expo SDK
         working-directory: mobile
+        env:
+          EXPO_NO_TELEMETRY: "1"
         run: npx expo install --check
 
   docker:
@@ -304,7 +310,8 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
-        run: scripts/check-docs-required.sh "${{ github.base_ref }}"
+          BASE_REF: ${{ github.base_ref }}
+        run: scripts/check-docs-required.sh "$BASE_REF"
 
   api-breaking-changes:
     name: OpenAPI breaking-change check (oasdiff)
@@ -318,7 +325,8 @@ jobs:
       - name: Compare the contract against the base branch
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-        run: scripts/check-api-breaking.sh "${{ github.base_ref }}"
+          BASE_REF: ${{ github.base_ref }}
+        run: scripts/check-api-breaking.sh "$BASE_REF"
 
   dependency-review:
     name: Dependency review
@@ -339,6 +347,9 @@ jobs:
     name: CI success
     if: always()
     needs:
+      # `changes` is listed so that a failed path detection (which skips every
+      # path-filtered job) fails the gate instead of passing it.
+      - changes
       - checks
       - backend
       - migrations
