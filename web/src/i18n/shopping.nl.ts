@@ -49,6 +49,7 @@ export const shoppingNl: Record<keyof typeof shoppingEn, string> = {
 
   "list.back": "Terug naar lijsten",
   "list.notFoundTitle": "Lijst niet gevonden",
+  "list.showMore": "Toon nog {count} artikelen",
   "list.shop": "Winkelmodus",
   "list.activity": "Activiteit",
   "list.categoryOrder": "Volgorde van categorieën",

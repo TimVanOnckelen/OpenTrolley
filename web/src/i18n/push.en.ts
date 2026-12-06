@@ -52,6 +52,13 @@ export const pushEn = {
   "restore.summaryHousehold": "Household: {name}",
   "restore.summaryMeta": "Created {date} by version {version}",
   "restore.summaryCount": "{name}: {count}",
+  "restore.warning.oidc":
+    "OIDC identity links in the backup were not restored; link identities again after signing in.",
+  "restore.warning.accounts":
+    "{count, plural, one {# other account was} other {# other accounts were}} restored without a password; issue a recovery link for each from the admin area.",
+  "restore.warning.sessions":
+    "Sessions, push registrations and invitations are not part of a backup; every device must sign in again and re-enable push.",
+  "restore.warning.setting": 'Setting "{key}" was skipped.',
   "restore.warnings": "Warnings",
   "restore.confirm": "Restore now",
   "restore.editAgain": "Choose another file",

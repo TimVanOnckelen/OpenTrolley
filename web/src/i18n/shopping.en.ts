@@ -45,6 +45,7 @@ export const shoppingEn = {
 
   "list.back": "Back to lists",
   "list.notFoundTitle": "List not found",
+  "list.showMore": "Show {count} more items",
   "list.shop": "Shopping mode",
   "list.activity": "Activity",
   "list.categoryOrder": "Category order",

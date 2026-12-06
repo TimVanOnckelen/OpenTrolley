@@ -17,6 +17,7 @@ import { textForSuggestion } from "../core/suggestions";
 import { useQuickAdd, useSuggestions } from "../data/hooks";
 import { tapHaptic } from "../platform/device";
 import { useApp } from "../state/AppProvider";
+import { MAX_FONT_SCALE } from "../theme/fontScale";
 import { CatalogIcon } from "./CatalogIcon";
 import { Button } from "./components";
 import { Chip, Sheet } from "./controls";
@@ -132,8 +133,11 @@ export function QuickAdd({ listId }: { listId: string }) {
           autoCorrect={false}
           returnKeyType="done"
           onSubmitEditing={() => query && add(query, null)}
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
           style={{
             flex: 1,
+            flexShrink: 1,
+            minWidth: 0,
             minHeight: theme.touchTarget,
             borderWidth: 1,
             borderColor: theme.colors.border,
@@ -144,12 +148,14 @@ export function QuickAdd({ listId }: { listId: string }) {
             fontSize: 16,
           }}
         />
-        <Button
-          label={t("quick.add")}
-          disabled={!query}
-          loading={quickAdd.isPending}
-          onPress={() => add(query, null)}
-        />
+        <View style={{ flexShrink: 0 }}>
+          <Button
+            label={t("quick.add")}
+            disabled={!query}
+            loading={quickAdd.isPending}
+            onPress={() => add(query, null)}
+          />
+        </View>
       </View>
 
       {parsed?.quantityDecimal ? (
@@ -194,16 +200,27 @@ export function QuickAdd({ listId }: { listId: string }) {
               })}
             >
               <CatalogIcon iconKey={s.iconKey} size={32} />
-              <Text style={{ flex: 1, color: theme.colors.text, fontSize: 16 }}>
+              <Text
+                maxFontSizeMultiplier={MAX_FONT_SCALE}
+                style={{ flex: 1, color: theme.colors.text, fontSize: 16 }}
+              >
                 {s.name}
               </Text>
               {s.activeItemId ? (
-                <Text style={{ color: theme.colors.textMuted, fontSize: 13 }}>
+                <Text
+                  maxFontSizeMultiplier={MAX_FONT_SCALE}
+                  style={{ color: theme.colors.textMuted, fontSize: 13 }}
+                >
                   {t("quick.onList")}
                 </Text>
               ) : null}
               {s.isFavorite ? (
-                <Text style={{ color: theme.colors.warning }}>★</Text>
+                <Text
+                  maxFontSizeMultiplier={MAX_FONT_SCALE}
+                  style={{ color: theme.colors.warning }}
+                >
+                  ★
+                </Text>
               ) : null}
             </Pressable>
           ))}

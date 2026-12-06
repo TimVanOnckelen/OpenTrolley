@@ -24,6 +24,13 @@ export default tseslint.config(
     },
   },
   {
+    // Playwright page.evaluate callbacks run in the browser.
+    files: ["e2e/perf/web-vitals.mjs"],
+    languageOptions: {
+      globals: { ...globals.node, ...globals.browser },
+    },
+  },
+  {
     // Expo/Metro tooling config files are CommonJS by convention.
     files: ["mobile/*.config.js"],
     languageOptions: {

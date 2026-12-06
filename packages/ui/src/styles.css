@@ -351,6 +351,7 @@ h3 {
   min-height: 100vh;
   min-height: 100dvh;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   grid-template-areas:
     "header"
@@ -362,6 +363,7 @@ h3 {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--ot-space-3);
   padding: var(--ot-space-2) var(--ot-space-4);
   background: var(--ot-color-surface);
@@ -377,6 +379,7 @@ h3 {
 }
 .ot-shell__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--ot-space-2);
 }
@@ -437,7 +440,7 @@ h3 {
 
 @media (min-width: 768px) {
   .ot-shell {
-    grid-template-columns: 15rem 1fr;
+    grid-template-columns: 15rem minmax(0, 1fr);
     grid-template-rows: auto 1fr;
     grid-template-areas:
       "nav header"

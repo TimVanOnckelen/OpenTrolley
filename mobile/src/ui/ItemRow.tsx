@@ -5,6 +5,7 @@ import { Pressable, Text, View } from "react-native";
 import { adjustQuantity, formatQuantity } from "../core/items";
 import { tapHaptic } from "../platform/device";
 import { useApp } from "../state/AppProvider";
+import { MAX_FONT_SCALE } from "../theme/fontScale";
 import { CatalogIcon } from "./CatalogIcon";
 import { IconButton } from "./controls";
 
@@ -52,6 +53,7 @@ function Checkbox({
       >
         {checked ? (
           <Text
+            maxFontSizeMultiplier={MAX_FONT_SCALE}
             style={{
               color: theme.colors.onPrimary,
               fontSize: size * 0.65,
@@ -130,6 +132,7 @@ export const ItemRow = memo(function ItemRow({
         <CatalogIcon iconKey={item.iconKey} size={36} />
         <View style={{ flex: 1 }}>
           <Text
+            maxFontSizeMultiplier={MAX_FONT_SCALE}
             style={{
               color: theme.colors.text,
               fontSize: 17,
@@ -139,7 +142,10 @@ export const ItemRow = memo(function ItemRow({
             {item.name}
           </Text>
           {meta || checkedBy || pending || rejected ? (
-            <Text style={{ color: theme.colors.textMuted, fontSize: 14 }}>
+            <Text
+              maxFontSizeMultiplier={MAX_FONT_SCALE}
+              style={{ color: theme.colors.textMuted, fontSize: 14 }}
+            >
               {[
                 meta,
                 checkedBy ? t("list.checkedBy", { name: checkedBy }) : "",

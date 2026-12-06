@@ -272,7 +272,7 @@ function RestoreForm({ onBack }: { onBack: () => void }) {
               <h3>{t("restore.warnings")}</h3>
               <ul>
                 {summary.warnings.map((w) => (
-                  <li key={w}>{w}</li>
+                  <li key={w}>{restoreWarning(w, t)}</li>
                 ))}
               </ul>
             </>
@@ -753,4 +753,27 @@ export function RecoverPage() {
       </form>
     </AuthCard>
   );
+}
+
+/**
+ * The server sends restore warnings as English sentences. Map the known ones
+ * to localized messages; unknown text is shown as received.
+ */
+export function restoreWarning(
+  warning: string,
+  t: (key: MessageKey, vars?: Record<string, string | number>) => string,
+): string {
+  if (warning.startsWith("OIDC identity links")) {
+    return t("restore.warning.oidc");
+  }
+  if (warning.startsWith("Sessions, push registrations")) {
+    return t("restore.warning.sessions");
+  }
+  const accounts = /^(\d+) other account\(s\) were restored/.exec(warning);
+  if (accounts) {
+    return t("restore.warning.accounts", { count: Number(accounts[1]) });
+  }
+  const setting = /^Setting "(.+)" was skipped\.$/.exec(warning);
+  if (setting) return t("restore.warning.setting", { key: setting[1] ?? "" });
+  return warning;
 }

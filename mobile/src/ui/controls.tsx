@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useReducedMotion } from "../platform/device";
 import { useApp } from "../state/AppProvider";
+import { MAX_FONT_SCALE } from "../theme/fontScale";
 import { AppText, Button } from "./components";
 import { SnackbarView, useSnackbarModal } from "./Snackbar";
 
@@ -52,6 +53,7 @@ export function IconButton({
       })}
     >
       <Text
+        maxFontSizeMultiplier={MAX_FONT_SCALE}
         style={{
           fontSize: 22,
           color: selected ? theme.colors.onPrimary : theme.colors.text,
@@ -99,6 +101,7 @@ export function Chip({
     >
       {left}
       <Text
+        maxFontSizeMultiplier={MAX_FONT_SCALE}
         style={{
           color: selected ? theme.colors.onPrimary : theme.colors.text,
           fontSize: 15,
