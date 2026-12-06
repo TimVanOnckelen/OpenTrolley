@@ -125,6 +125,17 @@ async function startOidc(
   return { ok: true };
 }
 
+/** Blob.text() with a FileReader fallback for older engines. */
+function readText(file: Blob): Promise<string> {
+  if (typeof file.text === "function") return file.text();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(file);
+  });
+}
+
 type RestoreSummary = components["schemas"]["RestoreSummary"];
 
 /** Restore a household from a backup file onto a fresh server: dry run first, then restore. */
@@ -166,7 +177,8 @@ function RestoreForm({ onBack }: { onBack: () => void }) {
   async function onCheck(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const file = form.get("file");
+    const input = event.currentTarget.elements.namedItem("file");
+    const file = input instanceof HTMLInputElement ? input.files?.[0] : null;
     const password = String(form.get("ownerPassword"));
     setError(null);
     if (password !== String(form.get("ownerPasswordConfirm"))) {
@@ -177,7 +189,7 @@ function RestoreForm({ onBack }: { onBack: () => void }) {
       setError(errorText("validation_error"));
       return;
     }
-    if (!(file instanceof File) || file.size === 0) {
+    if (!file || file.size === 0) {
       setError(errorText("backup_invalid"));
       return;
     }
@@ -185,7 +197,7 @@ function RestoreForm({ onBack }: { onBack: () => void }) {
     try {
       let backup: components["schemas"]["BackupFile"];
       try {
-        backup = JSON.parse(await file.text()) as typeof backup;
+        backup = JSON.parse(await readText(file)) as typeof backup;
       } catch {
         setError(t("restore.unreadable"));
         return;
@@ -281,7 +293,7 @@ function RestoreForm({ onBack }: { onBack: () => void }) {
           name="file"
           type="file"
           accept=".json,application/json"
-          required
+          // Emptiness is checked in onCheck (shows a translated message).
         />
         <TextField
           label={t("restore.passphrase")}
@@ -321,7 +333,6 @@ function RestoreForm({ onBack }: { onBack: () => void }) {
 }
 
 export function SetupPage() {
-  const { t } = useI18n();
   const [restoring, setRestoring] = useState(false);
   if (restoring) return <RestoreForm onBack={() => setRestoring(false)} />;
   return <SetupForm onRestore={() => setRestoring(true)} />;

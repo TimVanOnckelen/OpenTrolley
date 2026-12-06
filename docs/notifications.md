@@ -76,6 +76,23 @@ replaces the defaults, so list every push service you want to support.
 Redirects are not followed by the sender. Registration endpoints are rate limited
 (30 per minute per user), keys are validated (P-256 point, 16-byte auth secret).
 
+## Web client (PWA)
+
+- **Settings, Notifications**: global switch, one switch per event type, `includeNames`
+  (all via `GET/PUT /api/v1/notifications/preferences`) and "Enable push on this device".
+- Enabling asks the browser permission, fetches the VAPID key, calls
+  `pushManager.subscribe({ userVisibleOnly, applicationServerKey })` and registers the
+  subscription (`POST /api/v1/push/web/subscriptions`). The registration id is kept in
+  `localStorage` so it can be deleted. If the server's VAPID key changed, the old browser
+  subscription is dropped and a new one is made. Denied permission, unsupported browsers
+  and iOS Safari outside an installed PWA each show an explanatory hint.
+- **Sign-out** deletes the registration and unsubscribes the browser before the session ends.
+- The service worker (`web/src/sw.ts`, vite-plugin-pwa `injectManifest`) precaches the app
+  shell (navigation fallback denies `/api`, `/admin`, `/healthz`, `/readyz`, `/metrics`),
+  shows pushes (`tag` = list topic, `renotify: false`) and opens `/lists/<id>` on click.
+  Display/click logic lives in `web/src/push/swLogic.ts` (unit tested).
+- Manual check: Chrome/Firefox over HTTPS or localhost; iOS 16.4+ only after "Add to Home Screen".
+
 ## Expo Push (iOS/Android) - external dependency (NOTIFY-05)
 
 Native apps receive push through the **Expo Push Service**, which relays to

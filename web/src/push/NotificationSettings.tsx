@@ -117,7 +117,7 @@ export function NotificationSettings() {
         />
         <p className="ot-field__hint">{t("notif.includeNamesHint")}</p>
       </fieldset>
-      <h3>{t("notif.device")}</h3>
+      <h2>{t("notif.device")}</h2>
       {statusKey ? <p role="status">{t(notice ?? statusKey)}</p> : null}
       {canToggle ? (
         <Button
