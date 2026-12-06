@@ -1,6 +1,10 @@
 # Production stack: OpenTrolley (API + PWA + /admin) and PostgreSQL.
 #
-#   docker compose up --build        # works with the documented defaults
+#   docker compose up -d             # pulls ghcr.io/timvanonckelen/opentrolley, documented defaults
+#
+# Production: pin OPENTROLLEY_VERSION to a released version (e.g. 0.3.1) instead of
+# the moving `latest`. To build from source instead of pulling, add the build overlay:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up --build
 #
 # For a real deployment copy .env.example to .env (or run deploy/generate-env.sh)
 # to set a random database password and your public URL. See docs/deployment.md.
@@ -25,9 +29,7 @@ services:
     stop_grace_period: 30s
 
   app:
-    build:
-      context: .
-    image: ${OPENTROLLEY_IMAGE:-opentrolley:local}
+    image: ghcr.io/timvanonckelen/opentrolley:${OPENTROLLEY_VERSION:-latest}
     restart: unless-stopped
     depends_on:
       db:

@@ -1,0 +1,157 @@
+name: Publish Docker image
+
+# Reusable build/push of the image to ghcr.io. Called by
+# release-please.yml when a release is cut (the `on: release` event does NOT
+# fire for release-please's GITHUB_TOKEN-created release, so it's chained via
+# workflow_call instead), and runnable on its own via workflow_dispatch to
+# rebuild an image manually. docker-dev.yml reuses it for the rolling dev tag.
+on:
+  workflow_call:
+    inputs:
+      development:
+        description: Publish only the rolling dev tag instead of release tags.
+        type: boolean
+        default: false
+        required: false
+      tag_name:
+        description: Release tag to derive semver tags from (e.g. v1.2.3). Omit to derive from the git ref.
+        type: string
+        required: false
+    outputs:
+      image:
+        description: Image name without tag (ghcr.io/owner/repo, lowercase)
+        value: ${{ jobs.merge.outputs.image }}
+      digest:
+        description: Digest of the pushed multi-arch manifest list (sha256:...)
+        value: ${{ jobs.merge.outputs.digest }}
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+# Multi-arch (linux/amd64 + linux/arm64): each architecture builds natively on
+# its own runner — no QEMU emulation, which would make native modules (argon2) build
+# many times slower —
+# and pushes an untagged image by digest. The `merge` job then stitches those
+# digests into one multi-arch manifest list under the real tags, so users keep
+# pulling the same `ghcr.io/...:latest` and Docker picks their architecture.
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # ghcr.io image names must be lowercase; github.repository isn't.
+      - id: image
+        run: |
+          echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          platform='${{ matrix.platform }}'
+          echo "pair=${platform//\//-}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Labels only — the tags are applied to the manifest list in `merge`.
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.image.outputs.name }}
+
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          # Context is the repo root: the image bundles the web PWA and admin UI
+          # (see Dockerfile).
+          context: .
+          file: ./Dockerfile
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
+          # Per-platform cache scope, so the two runners don't evict each
+          # other's layers.
+          cache-from: type=gha,scope=${{ steps.image.outputs.pair }}
+          cache-to: type=gha,mode=max,scope=${{ steps.image.outputs.pair }}
+
+      - name: Export digest
+        run: |
+          mkdir -p "${{ runner.temp }}/digests"
+          digest='${{ steps.build.outputs.digest }}'
+          touch "${{ runner.temp }}/digests/${digest#sha256:}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digests-${{ steps.image.outputs.pair }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    needs: build
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.image.outputs.name }}
+      digest: ${{ steps.inspect.outputs.digest }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Development builds publish only dev. Release/manual builds keep
+      # semver + latest; disable implicit latest to keep dev isolated.
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.image.outputs.name }}
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}},value=${{ inputs.tag_name }},enable=${{ !inputs.development }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag_name }},enable=${{ !inputs.development }}
+            type=raw,value=latest,enable=${{ !inputs.development }}
+            type=raw,value=dev,enable=${{ inputs.development }}
+
+      - name: Create and push manifest list
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+        run: |
+          # shellcheck disable=SC2046 # intentional word splitting of -t flags and digests
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            $(printf "$IMAGE@sha256:%s " *)
+
+      - name: Inspect image
+        id: inspect
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"

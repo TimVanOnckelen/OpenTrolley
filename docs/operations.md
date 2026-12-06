@@ -194,7 +194,7 @@ the cleanup job manually if the database grows unexpectedly. `VACUUM` is automat
 
 ## Upgrades and downgrades
 
-- Pin a version tag in `OPENTROLLEY_IMAGE`, not a moving `latest`.
+- Pin a released version with `OPENTROLLEY_VERSION` (for example `0.3.1`), not the moving `latest` tag.
 - **Before** upgrading: take a `pg_dump` and a JSON backup.
 - Upgrade: change the tag, `docker compose pull && docker compose up -d`. On start the app
   waits for PostgreSQL (exponential backoff, up to `DB_CONNECT_MAX_WAIT_SECONDS`, default 60),

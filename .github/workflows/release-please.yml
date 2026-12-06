@@ -1,0 +1,165 @@
+name: release-please
+
+# Maintains the release PR (version bump + CHANGELOG.md from Conventional Commits). When the
+# release PR is merged, release-please creates the tag and a DRAFT GitHub Release; the jobs
+# below build and attach every artifact and only then publish the draft. If any required step
+# fails the release stays a draft (nothing is announced), fix and re-run the failed jobs.
+#
+# release-please creates the release with GITHUB_TOKEN, whose events never trigger other
+# workflows, so the publishing workflows are chained here with workflow_call.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-please-${{ github.ref }}
+      cancel-in-progress: false
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        id: release
+        with:
+          config-file: .github/release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # Tested multi-arch (linux/amd64 + linux/arm64) image on GHCR, tagged x.y.z, x.y and latest.
+  publish-docker:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    concurrency:
+      group: docker-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker-publish.yml
+    with:
+      tag_name: ${{ needs.release-please.outputs.tag_name }}
+
+  # Sideloadable Android APK (needs the EXPO_TOKEN secret; skipped with a notice without it).
+  build-apk:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    permissions:
+      contents: write
+    secrets: inherit
+    uses: ./.github/workflows/mobile-build.yml
+    with:
+      tag_name: ${{ needs.release-please.outputs.tag_name }}
+      target: apk
+
+  # App Store / Google Play builds and submission. Not awaited by publish-release: store
+  # builds take hours and store review is announced in the release notes.
+  build-mobile:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    concurrency:
+      group: mobile-store-build
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    secrets: inherit
+    uses: ./.github/workflows/mobile-build.yml
+    with:
+      tag_name: ${{ needs.release-please.outputs.tag_name }}
+      target: store
+
+  # Version-pinned Compose files, checksums and the "Downloads" section of the notes.
+  release-assets:
+    needs: [release-please, publish-docker, build-apk]
+    if: ${{ always() && needs.release-please.outputs.release_created == 'true' && needs.publish-docker.result == 'success' && needs.build-apk.result != 'failure' && needs.build-apk.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+
+      - name: Attach version-pinned Compose files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          VERSION="${TAG_NAME#v}"
+          mkdir -p assets
+          # Same file as the repository root, defaulting to this release instead of
+          # the rolling `latest` tag (OPENTROLLEY_VERSION still wins).
+          sed "s/\${OPENTROLLEY_VERSION:-latest}/\${OPENTROLLEY_VERSION:-$VERSION}/" docker-compose.yml > assets/docker-compose.yml
+          grep -q "OPENTROLLEY_VERSION:-$VERSION}" assets/docker-compose.yml
+          # No leading dot: GitHub renames dotfile assets to default.<name>.
+          cp .env.example assets/env.example
+          # Overlays and files they mount, flattened so everything sits in one folder.
+          for f in docker-compose.caddy.yml docker-compose.tunnel.yml; do
+            sed 's#deploy/##g' "deploy/$f" > "assets/$f"
+          done
+          cp deploy/Caddyfile deploy/generate-env.sh assets/
+          (cd assets && sha256sum -- * > SHA256SUMS)
+          gh release upload "$TAG_NAME" -R "$GITHUB_REPOSITORY" --clobber assets/*
+
+      - name: Append downloads section to the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+          IMAGE: ${{ needs.publish-docker.outputs.image }}
+          DIGEST: ${{ needs.publish-docker.outputs.digest }}
+          APK_RESULT: ${{ needs.build-apk.result }}
+        run: |
+          VERSION="${TAG_NAME#v}"
+          MARKER='<!-- opentrolley-release-downloads -->'
+          # Strip a previous run's section so a re-run does not duplicate it.
+          gh release view "$TAG_NAME" -R "$GITHUB_REPOSITORY" --json body --jq .body \
+            | sed "/^$MARKER\$/,\$d" > notes.md
+          {
+            echo
+            echo "$MARKER"
+            echo "## Downloads"
+            echo
+            echo "### Server (Docker)"
+            echo
+            echo "Multi-arch image for \`linux/amd64\` and \`linux/arm64\`:"
+            echo
+            echo '```bash'
+            echo "docker pull $IMAGE:$VERSION"
+            echo '```'
+            echo
+            if [ -n "$DIGEST" ]; then echo "Digest: \`$DIGEST\`"; echo; fi
+            echo "Commit: \`$GITHUB_SHA\`"
+            echo
+            echo "Upgrade: back up first, set \`OPENTROLLEY_VERSION=$VERSION\` in your \`.env\`, then \`docker compose pull && docker compose up -d\`. New install: download \`docker-compose.yml\` (pinned to $VERSION) and \`env.example\` (save it as \`.env\`), or the Caddy/tunnel overlays below. Rollback: see the upgrade and downgrade section of the operations guide (restore the pre-upgrade backup; the server refuses to start on a newer schema). Verify downloads with \`SHA256SUMS\`."
+            echo
+            echo "### Mobile apps"
+            echo
+            if [ "$APK_RESULT" = "success" ]; then
+              echo "- Android APK (\`opentrolley-$VERSION.apk\`, attached below, with a \`.sha256\` file) for phones without Google Play"
+            else
+              echo "- No Android APK was built for this release (EAS credentials not configured)."
+            fi
+            echo "- App Store and Google Play builds are submitted separately and appear after store review."
+          } >> notes.md
+          gh release edit "$TAG_NAME" -R "$GITHUB_REPOSITORY" --notes-file notes.md
+
+  # Publishes the draft only when image, compose assets and (when configured) the APK are all
+  # in place, so nobody sees a half-finished release and running servers' update checks never
+  # point at an image that does not exist yet.
+  publish-release:
+    needs: [release-please, release-assets]
+    if: ${{ always() && needs.release-please.outputs.release_created == 'true' && needs.release-assets.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+        run: gh release edit "$TAG_NAME" -R "$GITHUB_REPOSITORY" --draft=false --latest

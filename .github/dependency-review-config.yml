@@ -1,0 +1,23 @@
+# Config for the `Dependency review` job in ci.yml (actions/dependency-review-action).
+# Only dependencies a PR adds or bumps are checked.
+fail-on-severity: high
+show-openssf-scorecard: true
+comment-summary-in-pr: on-failure
+
+# OpenTrolley is MIT-licensed: allow permissive licenses only. An SPDX "A OR B"
+# expression passes if either side is allowed; "A AND B" needs both sides allowed.
+allow-licenses:
+  - MIT
+  - MIT-0
+  - ISC
+  - 0BSD
+  - BSD-2-Clause
+  - BSD-3-Clause
+  - Apache-2.0
+  - BlueOak-1.0.0
+  - Unlicense
+  - CC0-1.0
+  - CC-BY-4.0 # data only (caniuse-lite)
+  - Python-2.0 # argparse
+  - Zlib
+  - OFL-1.1 # fonts only

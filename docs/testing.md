@@ -32,3 +32,29 @@ E2E_DATABASE_URL=postgresql://user:pass@localhost:5432/ot_pwa npm run e2e
   device's IndexedDB replica with a fresh `GET /api/v1/sync/snapshot`.
 - Set `E2E_SCREENSHOT_DIR` to also write screenshots; failures keep traces in
   `e2e/test-results/`.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs path-filtered jobs on every pull request and push to `main`
+(a final `CI success` job aggregates them for branch protection):
+
+- `checks`: generate:check, format, lint, typecheck, unit tests, build, ShellCheck and the
+  pinned-actions check.
+- `backend`: PostgreSQL service, `prisma migrate deploy` on a fresh database, then the integration
+  tests.
+- `migrations`: `scripts/test-migrations.sh` applies the previous release's migrations (latest `v*`
+  tag, else the base branch), upgrades with the current ones, asserts the upgraded schema equals a
+  fresh install and `schema.prisma` (no drift), and round-trips a backup through export and
+  restore. Run it locally with `MIGRATION_TEST_PG_URL=postgresql://user:pass@localhost:5432`.
+- `e2e`: Playwright against the built backend and PWA with a fresh PostgreSQL database.
+- `mobile`: `npx expo export` for Android and iOS (Metro bundle verification) and
+  `npx expo install --check`.
+- `docker`: image build on amd64 and arm64 runners, native module smoke test, then the real
+  `docker-compose.yml` is started with the built image, smoke-tested and recreated to verify
+  persistence.
+- `docs-required`: a PR with a `feat` commit or title that changes code must change the matching
+  docs (rules in `.github/docs-required.tsv`, mirrored in the AGENTS.md table). Override with the
+  `docs-not-needed` label or a `Docs-not-needed: <reason>` line.
+- `api-breaking-changes`: oasdiff of the OpenAPI contract against the base branch; breaking changes
+  need a `!`/`BREAKING CHANGE:` marker.
+- `dependency-review`: known vulnerabilities and license allow list for added dependencies.

@@ -11,3 +11,4 @@ packages/api-client/src/generated
 docs/SPEC.md
 .claude
 packages/design-tokens/css
+CHANGELOG.md
