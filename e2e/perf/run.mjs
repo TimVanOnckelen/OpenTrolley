@@ -2,7 +2,7 @@
 //   1. bundle size budget (needs built web + admin)
 //   2. fresh PostgreSQL database `ot_perf`, built backend (dist/) serving the built PWA
 //   3. seed a large household, API p95 benchmark, Playwright web metrics
-// Not part of `npm run check`. See docs/performance.md.
+// Not part of `npm run check`. See website/developers/performance.md.
 import { execFileSync, spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 

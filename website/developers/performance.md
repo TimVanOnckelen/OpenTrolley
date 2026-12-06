@@ -84,8 +84,10 @@ Bundles (gzip): web entry 148.5 KB, admin 105.1 KB.
 
 ## Notes
 
-- Sync routes are rate limited to 600 requests per minute per client IP; the benchmark keeps each sync route below
-  that. Behind a reverse proxy make sure the real client IP is forwarded.
+- Authenticated endpoints are rate limited per user, not per IP: sync routes 600 requests per minute, suggestions 240
+  per minute. The benchmark signs in as one user, so it keeps each of these below its limit (it pauses 61 s before the
+  concurrent phase to let the window reset). Login and other unauthenticated routes are limited per client IP; behind a
+  reverse proxy make sure the real client IP is forwarded.
 - Numbers depend on the host. Re-run `npm run perf` on the target hardware (for example a Raspberry Pi 4/5 or an N100
   mini PC) and record the result in the release notes; adjust budgets only with a documented reason.
 - Manual on-device checks (low-memory phone, years of retained activity, offline startup) are part of the release

@@ -25,7 +25,13 @@ const sidebars: SidebarsConfig = {
       label: "Contributing",
       collapsible: true,
       collapsed: false,
-      items: ["catalog", "testing", "releasing"],
+      items: [
+        "catalog",
+        "testing",
+        "accessibility",
+        "performance",
+        "releasing",
+      ],
     },
   ],
 };

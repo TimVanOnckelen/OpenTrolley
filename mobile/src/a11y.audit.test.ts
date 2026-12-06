@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 /**
  * Static accessibility audit over the React Native screens and UI components
  * (WCAG 2.2 AA / VoiceOver / TalkBack). It cannot replace device testing
- * (docs/accessibility.md) but catches the regressions that are cheap to catch:
+ * (website/developers/accessibility.md) but catches the regressions that are cheap to catch:
  * interactive elements without role/label, unlabelled inputs and fixed heights.
  */
 const ROOT = join(import.meta.dirname, "..");

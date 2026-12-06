@@ -75,6 +75,11 @@ for (const [label, run] of scenarios) {
   rows.push({ phase: "serial", ...summarize(label, samples, failures) });
 }
 
+// The suggestions (240/min) and sync (600/min) routes are rate limited per user and the benchmark
+// uses a single user: let the one-minute window reset so the concurrent phase is not throttled.
+console.log("waiting 61 s for the per-user rate limit window to reset...");
+await sleep(61_000);
+
 // 50 devices polling at once: each runs the whole read mix a few times.
 for (const [label, run] of scenarios) {
   const samples = [];
@@ -82,7 +87,7 @@ for (const [label, run] of scenarios) {
   const statuses = new Set();
   // Devices do not hammer in lockstep: each request starts after a random think time
   // (0-2 s, ~50 requests/s overall for 50 devices, far above realistic polling).
-  // 2 requests per device per endpoint keeps the sync routes under their 600/min/IP rate limit.
+  // 2 requests per device per endpoint keeps the sync routes under their per-user rate limits (sync 600/min, suggestions 240/min).
   const tasks = Array.from({ length: DEVICES * 2 }, () => async () => {
     await sleep(Math.random() * 2000);
     const { ms, result } = await timed(run);
