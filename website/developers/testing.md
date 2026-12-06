@@ -30,8 +30,17 @@ E2E_DATABASE_URL=postgresql://user:pass@localhost:5432/ot_pwa npm run e2e
   viewer while offline (the rejection is shown with Try again / Dismiss), and a
   WebSocket outage with working REST. Convergence is asserted by comparing every
   device's IndexedDB replica with a fresh `GET /api/v1/sync/snapshot`.
+- `a11y.spec.ts` (issue #26): axe scans of every web and admin route in light and dark, reflow at
+  320 px, reduced motion and a keyboard-only walkthrough of the core flow. Needs a fresh database.
+  Details and the manual VoiceOver/TalkBack checklist: [accessibility.md](accessibility.md).
 - Set `E2E_SCREENSHOT_DIR` to also write screenshots; failures keep traces in
   `e2e/test-results/`.
+
+## Performance (release build)
+
+`npm run perf` seeds a large household and checks API p95 latency, web metrics and bundle budgets
+against the built backend and PWA. It is not part of `npm run check` (needs PostgreSQL and
+Chromium). Budgets and results: [performance.md](performance.md).
 
 ## Continuous integration
 

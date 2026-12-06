@@ -12,6 +12,7 @@ import { AccessibilityInfo, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useApp } from "../state/AppProvider";
+import { MAX_FONT_SCALE } from "../theme/fontScale";
 
 export interface SnackbarOptions {
   message: string;
@@ -130,7 +131,10 @@ export function SnackbarView({ placement }: { placement: "bottom" | "top" }) {
               gap: theme.spacing.md,
             }}
           >
-            <Text style={{ color: fg, flex: 1, fontSize: 15 }}>
+            <Text
+              maxFontSizeMultiplier={MAX_FONT_SCALE}
+              style={{ color: fg, flex: 1, fontSize: 15 }}
+            >
               {current.message}
             </Text>
             {current.action ? (
@@ -151,7 +155,10 @@ export function SnackbarView({ placement }: { placement: "bottom" | "top" }) {
                   paddingHorizontal: theme.spacing.sm,
                 }}
               >
-                <Text style={{ color: fg, fontWeight: "700", fontSize: 15 }}>
+                <Text
+                  maxFontSizeMultiplier={MAX_FONT_SCALE}
+                  style={{ color: fg, fontWeight: "700", fontSize: 15 }}
+                >
                   {current.action.label}
                 </Text>
               </Pressable>
@@ -167,7 +174,12 @@ export function SnackbarView({ placement }: { placement: "bottom" | "top" }) {
                   alignItems: "center",
                 }}
               >
-                <Text style={{ color: fg, fontSize: 18 }}>×</Text>
+                <Text
+                  maxFontSizeMultiplier={MAX_FONT_SCALE}
+                  style={{ color: fg, fontSize: 18 }}
+                >
+                  ×
+                </Text>
               </Pressable>
             )}
           </View>

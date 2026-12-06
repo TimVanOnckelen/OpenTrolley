@@ -248,6 +248,13 @@ Both platforms:
 - Build without `EAS_PROJECT_ID`: the screen explains push is unavailable, no crash.
 - Tap a notification for a list deleted in the meantime: the app shows the "no longer exists" state, no crash.
 
+## Accessibility, dynamic type and large lists
+
+- Text scales with the OS font size up to 2x (`src/theme/fontScale.ts`, applied via `maxFontSizeMultiplier` on every `Text`/`TextInput`/button label); layout uses `minHeight`, wrapping and `flexShrink`, so rows grow instead of clipping.
+- The quick-add row keeps the input shrinkable (`flex: 1`, `minWidth: 0`) and the Add button non-shrinking, so the button is never cut off at narrow widths (iPhone SE/mini) or large type.
+- Shopping mode renders with a `SectionList` (windowed: `initialNumToRender` 12, `windowSize` 7), so lists with thousands of items stay responsive and memory stays low; list detail uses a `FlatList`.
+- `src/a11y.audit.test.ts` statically checks role/label/state coverage; the manual VoiceOver/TalkBack checklist is in [accessibility.md](accessibility.md).
+
 ## Known gaps / follow-ups
 
 - Auth endpoints are typed locally until the OpenAPI contract and generated client include them; `apiVersion`/`version` in the health response are optional and should be added by the backend.

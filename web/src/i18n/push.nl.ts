@@ -54,6 +54,13 @@ export const pushNl: Record<keyof typeof pushEn, string> = {
   "restore.summaryHousehold": "Huishouden: {name}",
   "restore.summaryMeta": "Gemaakt op {date} met versie {version}",
   "restore.summaryCount": "{name}: {count}",
+  "restore.warning.oidc":
+    "OIDC-koppelingen uit de back-up zijn niet hersteld; koppel je identiteiten opnieuw na het inloggen.",
+  "restore.warning.accounts":
+    "{count, plural, one {# ander account is} other {# andere accounts zijn}} hersteld zonder wachtwoord; geef elk account een herstelkoppeling via het beheerdersgedeelte.",
+  "restore.warning.sessions":
+    "Sessies, pushregistraties en uitnodigingen maken geen deel uit van een back-up; elk apparaat moet opnieuw inloggen en push opnieuw inschakelen.",
+  "restore.warning.setting": 'Instelling "{key}" is overgeslagen.',
   "restore.warnings": "Waarschuwingen",
   "restore.confirm": "Nu terugzetten",
   "restore.editAgain": "Ander bestand kiezen",

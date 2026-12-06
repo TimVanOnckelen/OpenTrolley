@@ -215,7 +215,12 @@ export function StatusPage() {
             {s.jobRuns.length === 0 ? (
               <p className="muted">{t("status.runsEmpty")}</p>
             ) : (
-              <div className="table-wrap">
+              <div
+                className="table-wrap"
+                role="region"
+                aria-label={t("status.jobs")}
+                tabIndex={0}
+              >
                 <table className="data-table">
                   <caption className="ot-visually-hidden">
                     {t("status.runs")}

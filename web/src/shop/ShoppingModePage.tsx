@@ -19,6 +19,7 @@ import {
 } from "../api/hooks.js";
 import { useSession } from "../auth/AuthProvider.js";
 import { CatalogIcon } from "../components/CatalogIcon.js";
+import { ProgressiveItems } from "../components/ProgressiveItems.js";
 import { EntitySyncState, SyncStatusBar } from "../sync/SyncStatus.js";
 import { useI18n } from "../i18n/index.js";
 import {
@@ -228,7 +229,9 @@ export function ShoppingModePage() {
             <CatalogIcon iconKey={group.iconKey} size={24} />
             {group.name}
           </h2>
-          <ul className="plain shoplist">{group.items.map(row)}</ul>
+          <ul className="plain shoplist">
+            <ProgressiveItems items={group.items} renderItem={row} />
+          </ul>
         </section>
       ))}
 

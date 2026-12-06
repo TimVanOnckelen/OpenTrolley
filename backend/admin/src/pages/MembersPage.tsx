@@ -50,7 +50,12 @@ export function MembersPage() {
       <p className="lead">{t("members.lead")}</p>
       <Loaded state={state} reload={() => void reload()}>
         {(members) => (
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            role="region"
+            aria-label={t("members.title")}
+            tabIndex={0}
+          >
             <table className="data-table">
               <caption className="ot-visually-hidden">
                 {t("members.title")}

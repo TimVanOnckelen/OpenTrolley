@@ -32,6 +32,7 @@ import { useSession } from "../auth/AuthProvider.js";
 import { CategoryOrderSheet } from "../components/CategoryOrderSheet.js";
 import { ItemEditor } from "../components/ItemEditor.js";
 import { ItemRow, type RowReorder } from "../components/ItemRow.js";
+import { ProgressiveItems } from "../components/ProgressiveItems.js";
 import { QuickAdd } from "../components/QuickAdd.js";
 import { useI18n } from "../i18n/index.js";
 import {
@@ -353,27 +354,30 @@ export function ListDetailPage() {
                     </h3>
                   ) : null}
                   <ul className="plain items">
-                    {section.items.map((item) => (
-                      <ItemRow
-                        key={item.id}
-                        item={item}
-                        canEdit={canEdit}
-                        onToggle={(checked) => toggle(item, checked)}
-                        onQuantity={(delta) =>
-                          update.mutate({
-                            id: item.id,
-                            patch: {
-                              quantity: adjustQuantity(item.quantity, delta),
-                            },
-                          })
-                        }
-                        onEdit={() => setEditing(item)}
-                        reorder={reorderFor(
-                          view === "flat" ? flatIds : ids,
-                          item,
-                        )}
-                      />
-                    ))}
+                    <ProgressiveItems
+                      items={section.items}
+                      renderItem={(item) => (
+                        <ItemRow
+                          key={item.id}
+                          item={item}
+                          canEdit={canEdit}
+                          onToggle={(checked) => toggle(item, checked)}
+                          onQuantity={(delta) =>
+                            update.mutate({
+                              id: item.id,
+                              patch: {
+                                quantity: adjustQuantity(item.quantity, delta),
+                              },
+                            })
+                          }
+                          onEdit={() => setEditing(item)}
+                          reorder={reorderFor(
+                            view === "flat" ? flatIds : ids,
+                            item,
+                          )}
+                        />
+                      )}
+                    />
                   </ul>
                 </section>
               );
@@ -419,14 +423,17 @@ export function ListDetailPage() {
                   <p className="hint">{t("list.completedHint")}</p>
                 ) : null}
                 <ul className="plain items">
-                  {completed.map((item) => (
-                    <ItemRow
-                      key={item.id}
-                      item={item}
-                      canEdit={canEdit}
-                      onToggle={(checked) => toggle(item, checked)}
-                    />
-                  ))}
+                  <ProgressiveItems
+                    items={completed}
+                    renderItem={(item) => (
+                      <ItemRow
+                        key={item.id}
+                        item={item}
+                        canEdit={canEdit}
+                        onToggle={(checked) => toggle(item, checked)}
+                      />
+                    )}
+                  />
                 </ul>
               </>
             ) : null}

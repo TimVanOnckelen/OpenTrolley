@@ -24,3 +24,5 @@ playwright-report/
 .DS_Store
 Thumbs.db
 .e2e-data/
+.perf-data
+e2e/perf/.*.json

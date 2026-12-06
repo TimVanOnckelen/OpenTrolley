@@ -1,5 +1,6 @@
 import { Tabs } from "expo-router";
 import { Text, type ColorValue } from "react-native";
+import { MAX_FONT_SCALE } from "../../src/theme/fontScale";
 
 import { useApp } from "../../src/state/AppProvider";
 
@@ -9,6 +10,7 @@ export default function TabsLayout() {
     function TabIcon({ color }: { color: ColorValue }) {
       return (
         <Text
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
           accessibilityElementsHidden
           importantForAccessibility="no"
           style={{ color, fontSize: 20 }}

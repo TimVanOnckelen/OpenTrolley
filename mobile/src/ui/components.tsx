@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useApp } from "../state/AppProvider";
+import { MAX_FONT_SCALE } from "../theme/fontScale";
 
 export function Screen({
   children,
@@ -64,6 +65,7 @@ export function AppText({
   const { theme } = useApp();
   return (
     <Text
+      maxFontSizeMultiplier={MAX_FONT_SCALE}
       style={{
         color: color ?? (muted ? theme.colors.textMuted : theme.colors.text),
         fontSize: size,
@@ -125,7 +127,16 @@ export function Button({
       {loading ? (
         <ActivityIndicator color={fg} />
       ) : (
-        <Text style={{ color: fg, fontSize: 16, fontWeight: "600" }}>
+        <Text
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
+          style={{
+            color: fg,
+            fontSize: 16,
+            fontWeight: "600",
+            flexShrink: 1,
+            textAlign: "center",
+          }}
+        >
           {label}
         </Text>
       )}
@@ -142,6 +153,7 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
       </AppText>
       <TextInput
         accessibilityLabel={label}
+        maxFontSizeMultiplier={MAX_FONT_SCALE}
         placeholderTextColor={theme.colors.textMuted}
         {...props}
         style={{

@@ -191,9 +191,6 @@ export async function suggest(
       Math.round(
         (c.base + (c.isFavorite ? FAVORITE_BOOST : 0) + usage + recency) * 10,
       ) / 10;
-    const active = activeItems.find((item) =>
-      areEquivalent(item, { catalogId: c.catalogId, name: c.name }),
-    );
     const suggestion: Suggestion = {
       key: c.key,
       name: c.name,
@@ -204,12 +201,12 @@ export async function suggest(
       isFavorite: c.isFavorite,
       recentCount: c.recentCount,
       matchedAlias: c.matchedAlias,
-      activeItemId: active?.id ?? null,
+      activeItemId: null,
       score,
     };
     return suggestion;
   });
-  return scored
+  const top = scored
     .sort(
       (a, b) =>
         b.score - a.score ||
@@ -217,6 +214,20 @@ export async function suggest(
         compareRank(a.key, b.key),
     )
     .slice(0, input.limit);
+  // Equivalence is matched against the (possibly 1,000) active items, so do it
+  // only for the suggestions that are returned, not for all ~500 candidates.
+  if (activeItems.length > 0) {
+    for (const suggestion of top) {
+      const active = activeItems.find((item) =>
+        areEquivalent(item, {
+          catalogId: suggestion.catalogId,
+          name: suggestion.name,
+        }),
+      );
+      suggestion.activeItemId = active?.id ?? null;
+    }
+  }
+  return top;
 }
 
 export { recentKey };

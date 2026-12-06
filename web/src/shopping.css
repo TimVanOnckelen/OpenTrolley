@@ -126,7 +126,12 @@
   gap: var(--ot-space-2);
 }
 .quickadd__field {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.quickadd__form > button {
+  flex: 0 0 auto;
+  max-width: 100%;
 }
 .quickadd__input {
   width: 100%;
@@ -451,9 +456,6 @@
   white-space: nowrap;
 }
 @media (max-width: 30rem) {
-  .quickadd__form {
-    flex-wrap: wrap;
-  }
   .field-grid {
     grid-template-columns: 1fr;
   }
@@ -463,4 +465,9 @@
   .item {
     flex-wrap: wrap;
   }
+}
+.items__more {
+  display: flex;
+  justify-content: center;
+  padding: var(--ot-space-2);
 }
