@@ -2,13 +2,20 @@
   "name": "@opentrolley/e2e",
   "version": "0.0.0",
   "private": true,
-  "description": "Web and synchronization end-to-end test placeholder for OpenTrolley.",
+  "description": "Web and synchronization end-to-end tests for OpenTrolley (Playwright against the real backend).",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --dir src"
+    "test": "vitest run --dir src",
+    "e2e": "npm run build -w @opentrolley/web -w @opentrolley/backend --silent && node tests/reset-db.mjs && playwright test",
+    "perf": "npm run build -w @opentrolley/web -w @opentrolley/backend -w @opentrolley/backend-admin --silent && node perf/run.mjs"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "~1.63.0",
+    "playwright": "~1.63.0"
   }
 }

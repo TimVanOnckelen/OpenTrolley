@@ -1,0 +1,49 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "timezone": "Europe/Brussels",
+  "schedule": ["before 6am on monday"],
+  "semanticCommitType": "chore",
+  "semanticCommitScope": "deps",
+  "prConcurrentLimit": 10,
+  "packageRules": [
+    {
+      "matchFileNames": ["package.json", "web/**", "packages/**"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "web workspace and shared packages (minor & patch)"
+    },
+    {
+      "matchFileNames": ["backend/package.json"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "backend (minor & patch)"
+    },
+    {
+      "matchFileNames": ["backend/admin/**"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "admin UI (minor & patch)"
+    },
+    {
+      "matchFileNames": ["docs/**", "e2e/**"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "docs and e2e tooling (minor & patch)"
+    },
+    {
+      "description": "Expo pins packages to the SDK version and upgrades are done deliberately with `npx expo install`, so no npm version-update PRs for mobile (vulnerability alerts still get PRs)",
+      "matchFileNames": ["mobile/**"],
+      "matchManagers": ["npm"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "github actions"
+    },
+    {
+      "matchManagers": ["docker-compose", "dockerfile"],
+      "groupName": "container images"
+    }
+  ],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on monday"]
+  }
+}

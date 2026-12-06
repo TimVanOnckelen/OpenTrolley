@@ -29,13 +29,18 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
+    "docs:env": "npm run build -w @opentrolley/docs && node docs/dist/generate-env-reference.js && prettier --write website/docs/admin/environment.md",
+    "docs:install": "npm ci --prefix website",
+    "docs:build": "npm run docs:install && npm run build --prefix website",
+    "docs:start": "npm run docs:install && npm run start --prefix website",
     "check": "npm run generate:check && npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build",
-    "db:dev:up": "docker compose up -d --wait db",
-    "db:dev:down": "docker compose down",
-    "db:dev:reset": "docker compose down --volumes",
+    "db:dev:up": "docker compose -f docker-compose.dev.yml up -d --wait db",
+    "db:dev:down": "docker compose -f docker-compose.dev.yml down",
+    "db:dev:reset": "docker compose -f docker-compose.dev.yml down --volumes",
     "db:test:up": "docker compose -f docker-compose.test.yml up -d --wait test-db",
     "db:test:down": "docker compose -f docker-compose.test.yml down",
-    "db:test:reset": "docker compose -f docker-compose.test.yml down --volumes"
+    "db:test:reset": "docker compose -f docker-compose.test.yml down --volumes",
+    "perf": "npm run perf -w @opentrolley/e2e"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -46,5 +51,9 @@
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.74.0",
     "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "effect": "^3.22.6",
+    "deepmerge-ts": "^8.0.2"
   }
 }

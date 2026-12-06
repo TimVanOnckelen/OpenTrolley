@@ -1,0 +1,71 @@
+name: Docs
+
+# Builds the Docusaurus site (website/) on every relevant change; broken links fail the build.
+# On main it deploys to GitHub Pages. Enable it once: Settings, Pages, Source "GitHub Actions".
+# For a custom domain set the repository variables DOCS_URL and DOCS_BASE_URL (and add a CNAME).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "website/**"
+      - "docs/src/**"
+      - "packages/api-client/openapi/openapi.yaml"
+      - "backend/src/config.ts"
+      - "backend/src/modules/settings/registry.ts"
+      - ".github/workflows/docs.yml"
+  pull_request:
+    paths:
+      - "website/**"
+      - "docs/src/**"
+      - "packages/api-client/openapi/openapi.yaml"
+      - "backend/src/config.ts"
+      - "backend/src/modules/settings/registry.ts"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build documentation site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - name: Install site dependencies
+        run: npm ci --prefix website
+      - name: Build site (fails on broken links)
+        env:
+          DOCS_URL: ${{ vars.DOCS_URL }}
+          DOCS_BASE_URL: ${{ vars.DOCS_BASE_URL }}
+        run: npm run build --prefix website
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: website/build
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

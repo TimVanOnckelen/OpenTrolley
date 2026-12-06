@@ -9,3 +9,8 @@ package-lock.json
 packages/api-client/src/generated
 # Kept verbatim as the product specification; not reformatted.
 docs/SPEC.md
+.claude
+packages/design-tokens/css
+CHANGELOG.md
+website/.docusaurus
+website/static/openapi

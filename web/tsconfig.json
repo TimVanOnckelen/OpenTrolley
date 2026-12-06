@@ -1,8 +1,17 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "rootDir": "src",
-    "outDir": "dist"
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "noEmit": true,
+    "paths": {
+      "@opentrolley/api-client": ["../packages/api-client/src/index.ts"],
+      "@opentrolley/catalog": ["../packages/catalog/src/index.ts"],
+      "@opentrolley/sync": ["../packages/sync/src/index.ts"]
+    },
+    "types": ["vite/client", "vite-plugin-pwa/client"]
   },
-  "include": ["src"]
+  "include": ["src", "vite.config.ts"]
 }

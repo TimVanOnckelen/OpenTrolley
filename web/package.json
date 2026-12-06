@@ -2,13 +2,41 @@
   "name": "@opentrolley/web",
   "version": "0.0.0",
   "private": true,
-  "description": "Member-facing React and Vite PWA placeholder for OpenTrolley.",
+  "description": "Member-facing OpenTrolley PWA (React, Vite, React Router).",
   "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "dev": "vite",
+    "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --dir src"
+  },
+  "dependencies": {
+    "@opentrolley/api-client": "*",
+    "@opentrolley/catalog": "*",
+    "@opentrolley/design-tokens": "*",
+    "@opentrolley/sync": "*",
+    "@opentrolley/ui": "*",
+    "@tanstack/react-query": "^5.108.5",
+    "idb": "^8.0.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.3"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.14",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "axe-core": "^4.14.1",
+    "fake-indexeddb": "^6.2.9",
+    "jsdom": "^31.0.1",
+    "vite": "^8.4.1",
+    "vite-plugin-pwa": "^2.0.0",
+    "workbox-precaching": "^7.4.1",
+    "workbox-routing": "^7.4.1",
+    "workbox-window": "^7.4.1"
   }
 }

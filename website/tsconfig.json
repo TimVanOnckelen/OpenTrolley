@@ -1,0 +1,9 @@
+{
+  // Not used by "docusaurus start/build"; improves IDE support and `npm run typecheck`.
+  "extends": "@docusaurus/tsconfig",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "strict": true
+  },
+  "exclude": [".docusaurus", "build"]
+}

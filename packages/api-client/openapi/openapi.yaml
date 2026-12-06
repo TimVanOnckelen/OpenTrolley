@@ -2,21 +2,2908 @@ openapi: 3.1.0
 info:
   title: OpenTrolley API
   version: 0.1.0
-  description: Versioned REST API for OpenTrolley. This is the foundation contract; endpoints are added as features are implemented.
+  description: |
+    Versioned REST API for OpenTrolley. Endpoints are added as features are implemented.
+
+    Authentication: web clients use an HttpOnly session cookie plus an `X-CSRF-Token` header on
+    every mutating request; mobile clients use a short-lived bearer access token and a rotating
+    refresh token. Errors always use the `ErrorResponse` shape.
+servers:
+  - url: /
 paths:
+  /healthz:
+    get:
+      operationId: getLiveness
+      summary: Liveness probe
+      tags: [health]
+      responses:
+        "200":
+          description: The process is running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: Readiness probe (checks the database)
+      tags: [health]
+      responses:
+        "200":
+          description: The service can serve traffic.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
+        "503":
+          description: A dependency (the database) is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
   /api/v1/health:
     get:
       operationId: getHealth
-      summary: Read service health
+      summary: Read service health and the API major version
+      tags: [health]
       responses:
         "200":
           description: The service is running.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/HealthResponse"
+                $ref: "#/components/schemas/ApiHealthResponse"
+  /api/v1/setup/status:
+    get:
+      operationId: getSetupStatus
+      summary: Whether first-run setup is still required
+      tags: [setup]
+      responses:
+        "200":
+          description: Setup status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetupStatus"
+  /api/v1/setup:
+    post:
+      operationId: completeSetup
+      summary: Claim a fresh server by creating the first owner and household
+      description: Atomic and one-time. Every later call fails with 409 `setup_already_completed`.
+      tags: [setup]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetupRequest"
+      responses:
+        "201":
+          description: Setup completed and the owner is signed in.
+          headers:
+            Set-Cookie:
+              description: Web clients receive the HttpOnly session cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/setup/restore:
+    post:
+      operationId: restoreBackup
+      summary: Restore a backup onto a fresh server
+      description: >
+        Only available while the server has not been set up (no users, no
+        household); otherwise 409 `restore_requires_fresh_server`. Validates the
+        format version, schema compatibility and checksum before writing, then
+        restores everything in one transaction (all or nothing). Restored local
+        accounts have no password except the owner, whose password is taken from
+        `ownerPassword`; sessions, push registrations and invitations are not
+        restored and all sync cursors receive `resync_required`. Use `dryRun` to
+        validate and preview without writing. Unauthenticated by necessity and
+        rate limited; the request body is limited by `BACKUP_MAX_BYTES`.
+      tags: [setup]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RestoreRequest"
+      responses:
+        "200":
+          description: Restore summary (or dry-run preview).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestoreSummary"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          description: The request exceeds `BACKUP_MAX_BYTES`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: >
+            The backup is rejected before anything is written
+            (`backup_invalid`, `backup_checksum_mismatch`,
+            `backup_version_unsupported`, `backup_schema_newer`,
+            `backup_encrypted`, `backup_decrypt_failed`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      summary: Sign in with email and password
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Signed in. Web clients get a cookie and `csrfToken`; mobile clients get `tokens`.
+          headers:
+            Set-Cookie:
+              description: Web clients receive the HttpOnly session cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/refresh:
+    post:
+      operationId: refreshSession
+      summary: Rotate a mobile refresh token and issue a new access token
+      description: Presenting a refresh token that was already rotated revokes the whole session.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "200":
+          description: New access and refresh tokens.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: Revoke the current session
+      tags: [auth]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Signed out.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/auth/logout-all:
+    post:
+      operationId: logoutEverywhere
+      summary: Revoke every session of the caller, including the current one
+      description: Signs the user out on all devices (web and mobile), removes their push registrations and clears the session cookie. Available to every role.
+      tags: [auth]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Number of sessions revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevokedSessions"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/auth/session:
+    get:
+      operationId: getCurrentSession
+      summary: Read the current user and session
+      description: Cookie sessions also receive their `csrfToken`, which allows a reloaded web app to recover it.
+      tags: [auth]
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The current user and session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentSession"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/auth/sessions:
+    get:
+      operationId: listSessions
+      summary: List the caller's active sessions and devices
+      tags: [auth]
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Active sessions, most recently used first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/auth/sessions/{id}:
+    delete:
+      operationId: revokeSession
+      summary: Revoke one of the caller's sessions
+      tags: [auth]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Session revoked.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/users/{userId}/sessions:
+    delete:
+      operationId: revokeUserSessions
+      summary: Revoke every session of a household member (owner/admin only)
+      description: Admins cannot revoke sessions of other admins or owners.
+      tags: [auth]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Number of sessions revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevokedSessions"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/lists:
+    get:
+      operationId: listLists
+      summary: List household lists
+      tags:
+        - lists
+      description: All members see the same lists in the same order (rank, then id). `status` filters active, archived or deleted (tombstoned) lists.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - active
+              - archived
+              - deleted
+              - all
+            default: active
+      responses:
+        "200":
+          description: Lists in display order, with item counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListOverview"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createList
+      summary: Create a list (editor+)
+      tags:
+        - lists
+      description: Appends to the end unless `rank`, `beforeId` or `afterId` is given. A client-generated `id` makes retries safe (`id_exists` on reuse).
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateListRequest"
+      responses:
+        "201":
+          description: The new list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/List"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/lists/{id}:
+    get:
+      operationId: getList
+      summary: Read a list (including archived or deleted ones)
+      tags:
+        - lists
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The list with item counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShoppingList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: renameList
+      summary: Rename a list (editor+)
+      tags:
+        - lists
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameListRequest"
+      responses:
+        "200":
+          description: The updated list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShoppingList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      operationId: deleteList
+      summary: Delete a list into a recoverable tombstone (editor+)
+      tags:
+        - lists
+      description: "Soft delete: items and history are kept and the list can be restored until retention cleanup removes it. Repeating the call is a no-op."
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The tombstoned list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShoppingList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/lists/{id}/move:
+    post:
+      operationId: moveList
+      summary: Reorder a list (editor+)
+      tags:
+        - lists
+      description: Computes one new rank; siblings are not rewritten. With tied neighbours the list lands after the tied group.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Placement"
+      responses:
+        "200":
+          description: The updated list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShoppingList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/lists/{id}/archive:
+    post:
+      operationId: archiveList
+      summary: Archive a list (editor+)
+      tags:
+        - lists
+      description: "Idempotent: repeating the transition changes nothing."
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The updated list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShoppingList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/lists/{id}/unarchive:
+    post:
+      operationId: unarchiveList
+      summary: Return an archived list to the active view (editor+)
+      tags:
+        - lists
+      description: "Idempotent: repeating the transition changes nothing."
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The updated list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShoppingList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/lists/{id}/restore:
+    post:
+      operationId: restoreList
+      summary: Restore a deleted list (editor+)
+      tags:
+        - lists
+      description: "Idempotent: repeating the transition changes nothing."
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The updated list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShoppingList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/lists/{id}/category-order:
+    get:
+      operationId: getListCategoryOrder
+      summary: Effective category order of a list
+      tags:
+        - categories
+      description: Household default ranks overlaid with this list's overrides, sorted by (rank, id).
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: locale
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Locale"
+      responses:
+        "200":
+          description: Ordered categories.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListCategoryOrder"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: resetListCategoryOrder
+      summary: Reset all category overrides of a list (editor+)
+      tags:
+        - categories
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Overrides removed.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/lists/{id}/category-order/{categoryId}:
+    put:
+      operationId: setListCategoryOrder
+      summary: Override a category's position in one list (editor+)
+      tags:
+        - categories
+      description: Creates or updates one override row; household defaults and other lists are untouched. Allowed on archived lists.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: categoryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Placement"
+      responses:
+        "200":
+          description: The new effective order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListCategoryOrder"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: resetListCategory
+      summary: Remove one category override (editor+)
+      tags:
+        - categories
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: categoryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Override removed.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/lists/{listId}/items:
+    get:
+      operationId: listItems
+      summary: List the items of a list
+      tags:
+        - items
+      description: "`all` = active items by rank then completed items by most recent completion. `deleted` returns tombstones (newest first) for undo."
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: listId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - active
+              - checked
+              - deleted
+              - all
+            default: all
+      responses:
+        "200":
+          description: Items.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: createItem
+      summary: Add an item (editor+)
+      tags:
+        - items
+      description: "Equivalent-active-item handling is controlled by `onDuplicate` (default `ask`). Same unit: `merge` adds quantities (a missing quantity counts as 1 piece). Different units never combine: 409 `equivalent_item_unit_mismatch`, retry with `duplicate`. `ask` answers 409 `equivalent_item_exists` with the existing item and the allowed options."
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: listId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateItemRequest"
+      responses:
+        "200":
+          description: Merged into an existing item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateItemResponse"
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateItemResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/lists/{listId}/quick-add:
+    post:
+      operationId: quickAddItem
+      summary: Parse and add an item from free text (editor+)
+      tags:
+        - items
+      description: Parses English/Dutch text such as `2 kg apples` or `6 x eieren`, links a confident catalog match and keeps the original text. Duplicate handling matches `createItem`.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: listId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuickAddRequest"
+      responses:
+        "200":
+          description: Merged into an existing item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuickAddResponse"
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuickAddResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/lists/{listId}/items/clear-completed:
+    post:
+      operationId: clearCompletedItems
+      summary: Delete all completed items of a list (editor+)
+      tags:
+        - items
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: listId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Cleared items (tombstoned; restorable).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClearCompletedResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/items/{id}:
+    get:
+      operationId: getItem
+      summary: Read an item (including deleted ones)
+      tags:
+        - items
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updateItem
+      summary: Edit an item (editor+)
+      tags:
+        - items
+      description: Only provided fields change; `null` clears nullable fields. Optional `expectedVersion` rejects stale edits with 409 `version_conflict`.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateItemRequest"
+      responses:
+        "200":
+          description: The updated item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      operationId: deleteItem
+      summary: Delete an item into a recoverable tombstone (editor+)
+      tags:
+        - items
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The tombstoned item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/items/{id}/move:
+    post:
+      operationId: moveItem
+      summary: Reorder an item within its list (editor+)
+      tags:
+        - items
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Placement"
+      responses:
+        "200":
+          description: The updated item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/items/{id}/check:
+    post:
+      operationId: checkItem
+      summary: Mark an item completed (editor+)
+      tags:
+        - items
+      description: Idempotent.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The updated item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/items/{id}/uncheck:
+    post:
+      operationId: uncheckItem
+      summary: Return a completed item to the active list (editor+)
+      tags:
+        - items
+      description: Idempotent.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The updated item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/items/{id}/restore:
+    post:
+      operationId: restoreItem
+      summary: Restore a deleted item (editor+)
+      tags:
+        - items
+      description: Idempotent.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The updated item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/suggestions:
+    get:
+      operationId: getSuggestions
+      summary: Ranked item suggestions
+      tags:
+        - items
+      description: Combines catalog names/aliases (typo tolerant, localized by `locale`), the caller's personal favorites and household recents/frequency. Score = match score + 20 favorite + up to 12 frequency + up to 3 recency; ties break by name then key. An empty `q` returns favorites and recents only. `activeItemId` flags an equivalent active item on `listId`.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+        - name: locale
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Locale"
+        - name: listId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 25
+            default: 10
+      responses:
+        "200":
+          description: Suggestions, best first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuggestionList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/favorites:
+    get:
+      operationId: listFavorites
+      summary: The caller's personal favorites
+      tags:
+        - items
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Favorites by name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FavoriteList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: addFavorite
+      summary: Favorite a catalog or custom item (any role)
+      tags:
+        - items
+      description: Idempotent per user and item identity.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddFavoriteRequest"
+      responses:
+        "201":
+          description: The favorite.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Favorite"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/favorites/{id}:
+    delete:
+      operationId: removeFavorite
+      summary: Remove one of the caller's favorites
+      tags:
+        - items
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Removed (or did not exist).
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/recents:
+    delete:
+      operationId: clearRecents
+      summary: Clear learned household recents (admin+)
+      tags:
+        - items
+      description: Does not touch list items or favorites.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Number of cleared aggregates.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClearedRecents"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/categories:
+    get:
+      operationId: listCategories
+      summary: Household categories in default order
+      tags:
+        - categories
+      description: "Seeded from the catalog on first use. Includes hidden categories (`hidden: true`)."
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: locale
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Locale"
+      responses:
+        "200":
+          description: Categories.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createCategory
+      summary: Create a custom category (admin+)
+      tags:
+        - categories
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCategoryRequest"
+      responses:
+        "201":
+          description: The category.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/categories/{id}:
+    patch:
+      operationId: updateCategory
+      summary: Change label, icon or visibility (admin+)
+      tags:
+        - categories
+      description: "`label: null` restores the localized catalog label of built-in categories. The `other` category cannot be hidden."
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCategoryRequest"
+      responses:
+        "200":
+          description: The category.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      operationId: deleteCategory
+      summary: Delete a custom category (admin+)
+      tags:
+        - categories
+      description: Items in the category move to `other`; list overrides are dropped. Built-in categories cannot be deleted (409 `category_protected`); hide them instead.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The tombstoned category.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletedCategory"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/categories/{id}/move:
+    post:
+      operationId: moveCategory
+      summary: Change a category's household default position (admin+)
+      tags:
+        - categories
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Placement"
+      responses:
+        "200":
+          description: The category.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/sync/push:
+    post:
+      operationId: syncPush
+      summary: Push a batch of offline mutations (idempotent per mutationId)
+      description: |
+        Mutations are processed in order; each commits on its own and is recorded under its
+        `mutationId`, so resending a batch after a timeout is harmless (results carry
+        `duplicate: true`). Authorization and validation are re-checked per mutation: a viewer's
+        mutation is returned as `rejected` with `insufficient_role`, never dropped. Rejections with
+        `retryable: true` (for example `entity_not_found` when a dependent mutation was sent before
+        its create) are not recorded and may be resent unchanged. See `website/developers/sync-protocol.md`.
+      tags: [sync]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyncPushRequest"
+      responses:
+        "200":
+          description: One result per mutation, in request order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncPushResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/sync/pull:
+    get:
+      operationId: syncPull
+      summary: Changes (including tombstones) after a cursor
+      description: |
+        Returns the current state of every entity changed after `cursor`, ordered by `serverSeq`.
+        Follow `hasMore` until false. The returned cursor only ever advances past fully delivered
+        sequence numbers. A cursor older than purged tombstones (or ahead of the server) yields
+        `410 resync_required`; fetch `/api/v1/sync/snapshot`.
+      tags: [sync]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque cursor from a previous response; omit for a full history pull.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 200
+      responses:
+        "200":
+          description: A page of changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncPullResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "410":
+          description: The cursor is stale (`resync_required`); fetch a snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/sync/snapshot:
+    get:
+      operationId: syncSnapshot
+      summary: Full live state of the household plus a cursor to continue from
+      tags: [sync]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Lists, items, categories and list category orders without tombstones.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncSnapshotResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/activity:
+    get:
+      operationId: listActivity
+      summary: Household activity feed, newest first
+      tags:
+        - activity
+      description: Ordered by the monotonic `serverSeq`, never client clocks. Pass `nextCursor` as `cursor` for the next page. Every member may read it; summaries never contain notes.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^[0-9]{1,18}$
+        - name: listId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: targetType
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - list
+              - item
+              - category
+      responses:
+        "200":
+          description: A page of events.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityPage"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/auth/providers:
+    get:
+      operationId: getAuthProviders
+      summary: Which sign-in methods the server offers
+      tags: [auth]
+      responses:
+        "200":
+          description: Provider configuration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthProviders"
+  /api/v1/auth/password:
+    post:
+      operationId: changePassword
+      summary: Change the caller's password (revokes their other sessions)
+      tags: [auth]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "204":
+          description: Password changed.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/invitations:
+    post:
+      operationId: createInvitation
+      summary: Create an invitation link (owner/admin)
+      description: The token is returned once; only its hash is stored. `qrPayload` is an app deep link containing only the server URL and the invitation token.
+      tags: [invitations]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateInvitationRequest"
+      responses:
+        "201":
+          description: Invitation created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedInvitation"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    get:
+      operationId: listInvitations
+      summary: List invitations (owner/admin)
+      tags: [invitations]
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Invitations, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/invitations/{id}:
+    delete:
+      operationId: revokeInvitation
+      summary: Revoke an invitation (owner/admin)
+      tags: [invitations]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Revoked (idempotent).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/invitations/preview:
+    post:
+      operationId: previewInvitation
+      summary: Check an invitation token before redeeming it
+      description: Public. The token is sent in the body so it never appears in URLs or logs. Expired, revoked, exhausted and unknown tokens are indistinguishable (`invitation_invalid`).
+      tags: [invitations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenRequest"
+      responses:
+        "200":
+          description: The invitation is usable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationPreview"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/invitations/redeem:
+    post:
+      operationId: redeemInvitation
+      summary: Redeem an invitation by creating a local account
+      description: Public. Consumes one use atomically. Fails with `local_login_disabled` when password accounts are disabled.
+      tags: [invitations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RedeemInvitationRequest"
+      responses:
+        "201":
+          description: Account created and signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/members:
+    get:
+      operationId: listMembers
+      summary: List household members (owner/admin)
+      tags: [members]
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Members.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/members/{userId}:
+    patch:
+      operationId: changeMemberRole
+      summary: Change a member's role (owner/admin)
+      description: Owners cannot be changed here (`owner_protected`); admins manage only editors and viewers.
+      tags: [members]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeRoleRequest"
+      responses:
+        "204":
+          description: Role changed.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      operationId: removeMember
+      summary: Remove a member (owner/admin)
+      description: Revokes sessions and ends membership. The user row is kept so authorship history survives.
+      tags: [members]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Member removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/members/{userId}/disable:
+    post:
+      operationId: disableMember
+      summary: Disable a member and revoke their sessions (owner/admin)
+      tags: [members]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Member disabled.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/members/{userId}/enable:
+    post:
+      operationId: enableMember
+      summary: Re-enable a disabled member (owner/admin)
+      tags: [members]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Member enabled.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/members/transfer-ownership:
+    post:
+      operationId: transferOwnership
+      summary: Transfer ownership to another active member (owner)
+      tags: [members]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransferOwnershipRequest"
+      responses:
+        "204":
+          description: Ownership transferred; the caller is demoted to `demoteTo`.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/members/me/leave:
+    post:
+      operationId: leaveHousehold
+      summary: Leave the household (not allowed for the final owner)
+      tags: [members]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Left the household.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/members/{userId}/recovery-links:
+    post:
+      operationId: createRecoveryLink
+      summary: Generate a single-use recovery link for a member (owner/admin)
+      description: Supersedes earlier unused links for the member. The token is returned once.
+      tags: [recovery]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRecoveryLinkRequest"
+      responses:
+        "201":
+          description: Recovery link created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedRecoveryLink"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/recovery-links:
+    get:
+      operationId: listRecoveryLinks
+      summary: List recovery links (owner/admin)
+      tags: [recovery]
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Recovery links, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryLinkList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/recovery-links/{id}:
+    delete:
+      operationId: revokeRecoveryLink
+      summary: Revoke a recovery link (owner/admin)
+      tags: [recovery]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Revoked (idempotent).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/recovery/redeem:
+    post:
+      operationId: redeemRecoveryLink
+      summary: Set a new password with a recovery link
+      description: Public, single use. Revokes every session of the member. Does not sign the member in.
+      tags: [recovery]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RedeemRecoveryRequest"
+      responses:
+        "204":
+          description: Password reset.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/oidc/start:
+    post:
+      operationId: startOidcLogin
+      summary: Begin an OIDC sign-in (optionally with an invitation)
+      description: Returns the provider URL to navigate to and sets a short-lived state cookie. New identities can only be provisioned when a valid `inviteToken` is supplied.
+      tags: [oidc]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OidcStartRequest"
+      responses:
+        "200":
+          description: Authorization URL.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OidcAuthorization"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: The provider is unreachable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/auth/oidc/link/start:
+    post:
+      operationId: startOidcLink
+      summary: Begin linking an OIDC identity to the signed-in account
+      tags: [oidc]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Authorization URL.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OidcAuthorization"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/oidc/callback:
+    get:
+      operationId: oidcCallback
+      summary: OIDC redirect URI (browser navigation)
+      description: Validates state (cookie and server-side), PKCE and nonce, then redirects into the web app (`/lists`, `/settings?oidc=linked`, or `/login?error=<code>`). Not called by API clients.
+      tags: [oidc]
+      parameters:
+        - name: code
+          in: query
+          schema:
+            type: string
+        - name: state
+          in: query
+          schema:
+            type: string
+        - name: error
+          in: query
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirect into the web app.
+  /api/v1/auth/oidc/identities:
+    get:
+      operationId: listOidcIdentities
+      summary: List the caller's linked OIDC identities
+      tags: [oidc]
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Linked identities.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OidcIdentityList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/auth/oidc/identities/{id}:
+    delete:
+      operationId: unlinkOidcIdentity
+      summary: Unlink an OIDC identity
+      tags: [oidc]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Unlinked.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/admin/settings:
+    get:
+      operationId: getAdminSettings
+      summary: Household and runtime settings (admin+)
+      description: Secrets are never returned; `isSet` reports whether one exists. Settings overridden by an environment variable are `locked`.
+      tags: [admin]
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: updateAdminSettings
+      summary: Update household name and runtime settings (admin+)
+      description: "`null` resets a setting to its default (or clears a secret). Locked settings are refused with `setting_locked`; tombstone retention below 30 days is a validation error."
+      tags: [admin]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAdminSettingsRequest"
+      responses:
+        "204":
+          description: Updated.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/admin/status:
+    get:
+      operationId: getAdminStatus
+      summary: Operational status (admin+)
+      tags: [admin]
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/jobs/{name}/run:
+    post:
+      operationId: runAdminJob
+      summary: Run a maintenance job now (admin+)
+      description: Runs synchronously and records a job run. A job that is already running yields `job_running`.
+      tags: [admin]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [retention-cleanup, auth-cleanup]
+      responses:
+        "200":
+          description: The recorded run (status may be `failed`).
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [run]
+                properties:
+                  run:
+                    $ref: "#/components/schemas/JobRun"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/admin/backup/export:
+    post:
+      operationId: exportBackup
+      summary: Download a versioned JSON backup (owner only)
+      description: >
+        Streams the whole household as a single JSON attachment (never cached).
+        Password hashes, sessions, invitation and recovery tokens, push
+        registrations and secret settings are never included. OIDC subject
+        mappings are included only with `includeOidcLinks`. With `passphrase`
+        the file is an AES-256-GCM envelope (scrypt key derivation). The format
+        is documented in website/developers/backup-format.md.
+      tags: [admin]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BackupExportRequest"
+      responses:
+        "200":
+          description: The backup file.
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupFile"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/notifications/preferences:
+    get:
+      operationId: getNotificationPreferences
+      summary: The caller's notification preferences (global and per event type)
+      tags: [notifications]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Preferences (defaults apply until first saved).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationPreferences"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      operationId: updateNotificationPreferences
+      summary: Partially update the caller's notification preferences
+      tags: [notifications]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationPreferencesUpdate"
+      responses:
+        "200":
+          description: The updated preferences.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationPreferences"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/push/web/vapid-public-key:
+    get:
+      operationId: getWebPushPublicKey
+      summary: VAPID application server key for `pushManager.subscribe`
+      tags: [notifications]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The public key (the private key is never exposed).
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [publicKey]
+                properties:
+                  publicKey:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          description: Push notifications are disabled on this server (`push_not_configured`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/push/web/subscriptions:
+    post:
+      operationId: registerWebPushSubscription
+      summary: Register (or refresh) a Web Push subscription for the current session
+      description: >-
+        Idempotent per endpoint. The endpoint must be an https URL. At most a
+        configured number of registrations per user (`push_registration_limit`).
+        Removed automatically when the session is revoked or the account is disabled.
+      tags: [notifications]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebPushSubscriptionInput"
+      responses:
+        "200":
+          description: Already registered; refreshed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushRegistrationResult"
+        "201":
+          description: Registered.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushRegistrationResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          description: Push notifications are disabled on this server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/push/web/subscriptions/{id}:
+    delete:
+      operationId: deleteWebPushSubscription
+      summary: Remove one of the caller's Web Push subscriptions
+      tags: [notifications]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/push/expo/registrations:
+    post:
+      operationId: registerExpoPushToken
+      summary: Register (or rotate) the Expo push token of one device for this server
+      description: >-
+        One registration per (user, deviceId); registering again with a new token
+        replaces the old one. Tokens are per server profile and never global identities.
+      tags: [notifications]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExpoPushRegistrationInput"
+      responses:
+        "200":
+          description: Existing registration updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushRegistrationResult"
+        "201":
+          description: Registered.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushRegistrationResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          description: Push notifications are disabled on this server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/push/expo/registrations/{id}:
+    delete:
+      operationId: deleteExpoPushRegistration
+      summary: Remove one of the caller's Expo push registrations
+      tags: [notifications]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: ot_session
+      description: HttpOnly session cookie (`__Host-ot_session` when served over HTTPS).
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Required on mutating requests authenticated with the session cookie.
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Short-lived mobile access token.
+  responses:
+    ValidationError:
+      description: The request failed validation (`validation_error`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Missing, invalid, expired or revoked credentials.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Insufficient role or invalid CSRF token (`csrf_invalid`, `insufficient_role`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: The resource does not exist or is not visible to the caller.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: The request conflicts with current state (`setup_already_completed`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    RateLimited:
+      description: Too many requests (`rate_limited`); see the `Retry-After` header.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
   schemas:
+    NotificationEventType:
+      type: string
+      enum:
+        [
+          member_changes,
+          item_added,
+          item_changed,
+          item_checked,
+          list_cleared,
+          list_removed,
+        ]
+    NotificationPreferences:
+      type: object
+      additionalProperties: false
+      required: [enabled, includeNames, events, eventTypes, serverEnabled]
+      properties:
+        enabled:
+          type: boolean
+          description: Global switch for this user.
+        includeNames:
+          type: boolean
+          description: Include item names in push bodies (default off).
+        events:
+          type: object
+          additionalProperties:
+            type: boolean
+          description: Enabled flag per event type.
+        eventTypes:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationEventType"
+        serverEnabled:
+          type: boolean
+          description: False when the server administrator disabled notifications.
+    NotificationPreferencesUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+        includeNames:
+          type: boolean
+        events:
+          type: object
+          additionalProperties: false
+          properties:
+            member_changes:
+              type: boolean
+            item_added:
+              type: boolean
+            item_changed:
+              type: boolean
+            item_checked:
+              type: boolean
+            list_cleared:
+              type: boolean
+            list_removed:
+              type: boolean
+    WebPushSubscriptionInput:
+      type: object
+      additionalProperties: false
+      required: [endpoint, keys]
+      properties:
+        endpoint:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: https URL from `PushSubscription.endpoint`.
+        keys:
+          type: object
+          additionalProperties: false
+          required: [p256dh, auth]
+          properties:
+            p256dh:
+              type: string
+            auth:
+              type: string
+        userAgent:
+          type: string
+          maxLength: 300
+    ExpoPushRegistrationInput:
+      type: object
+      additionalProperties: false
+      required: [token, deviceId]
+      properties:
+        token:
+          type: string
+          description: Expo push token, `ExponentPushToken[...]`.
+        deviceId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        platform:
+          type: string
+          enum: [ios, android]
+    PushRegistrationResult:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
+    SyncMutation:
+      type: object
+      additionalProperties: false
+      required: [mutationId, deviceId, entity, entityId, op, clientTime]
+      properties:
+        mutationId:
+          type: string
+          format: uuid
+          description: Client-generated idempotency key.
+        deviceId:
+          type: string
+          minLength: 1
+          maxLength: 100
+        entity:
+          type: string
+          enum: [item, list]
+        entityId:
+          type: string
+          format: uuid
+        op:
+          type: string
+          description: |
+            item: create, update, move, check, uncheck, delete, restore.
+            list: create, rename, move, archive, unarchive, delete, restore.
+        payload:
+          type: object
+          additionalProperties: true
+          description: Operation fields (same names and rules as the REST bodies).
+        baseVersion:
+          type: integer
+          minimum: 0
+          description: Entity version the client last saw; enables concurrent-edit detection.
+        clientTime:
+          type: number
+          description: Hybrid logical clock time in milliseconds.
+    SyncPushRequest:
+      type: object
+      additionalProperties: false
+      required: [mutations]
+      properties:
+        mutations:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/SyncMutation"
+    SyncChange:
+      type: object
+      additionalProperties: false
+      required: [entity, id, serverSeq, deleted, data]
+      properties:
+        entity:
+          type: string
+          enum: [item, list, category, listCategoryOrder]
+        id:
+          type: string
+          description: Entity id (`listId:categoryId` for listCategoryOrder).
+        serverSeq:
+          type: string
+        deleted:
+          type: boolean
+        data:
+          type: object
+          additionalProperties: true
+          description: Full entity state (the same shape as the REST resource).
+    SyncConflict:
+      type: object
+      additionalProperties: false
+      required: [group, resolution]
+      properties:
+        group:
+          type: string
+        resolution:
+          type: string
+          enum: [incoming_won, incoming_lost, max_quantity, tombstone_wins]
+    SyncMutationResult:
+      type: object
+      additionalProperties: false
+      required: [mutationId, status]
+      properties:
+        mutationId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [accepted, rejected, conflict_resolved]
+        duplicate:
+          type: boolean
+        code:
+          type: string
+          enum:
+            - validation_error
+            - insufficient_role
+            - unsupported_entity
+            - unsupported_op
+            - entity_not_found
+            - list_not_found
+            - invalid_reference
+            - id_exists
+            - limit_reached
+            - list_deleted
+            - equivalent_item_unit_mismatch
+            - mutation_id_reuse
+            - internal_error
+        message:
+          type: string
+        retryable:
+          type: boolean
+        conflicts:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncConflict"
+        change:
+          $ref: "#/components/schemas/SyncChange"
+    SyncPushResponse:
+      type: object
+      additionalProperties: false
+      required: [results, cursor, serverTime]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncMutationResult"
+        cursor:
+          type: string
+        serverTime:
+          type: number
+    SyncPullResponse:
+      type: object
+      additionalProperties: false
+      required: [changes, cursor, hasMore, serverTime]
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncChange"
+        cursor:
+          type: string
+        hasMore:
+          type: boolean
+        serverTime:
+          type: number
+    SyncSnapshotResponse:
+      type: object
+      additionalProperties: false
+      required:
+        [cursor, serverTime, lists, items, categories, listCategoryOrders]
+      properties:
+        cursor:
+          type: string
+        serverTime:
+          type: number
+        lists:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncChange"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncChange"
+        categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncChange"
+        listCategoryOrders:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncChange"
     HealthResponse:
       type: object
       additionalProperties: false
@@ -27,3 +2914,1825 @@ components:
           type: string
           enum:
             - ok
+    ApiHealthResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - apiVersion
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        apiVersion:
+          type: string
+          description: Major version of the REST API (matches the `/api/v1` prefix). Clients refuse unsupported majors.
+          examples:
+            - "1"
+    ReadinessResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - ready
+            - unavailable
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable error code.
+            message:
+              type: string
+            details: {}
+    Role:
+      type: string
+      enum:
+        - owner
+        - admin
+        - editor
+        - viewer
+    ClientKind:
+      type: string
+      enum:
+        - web
+        - mobile
+      default: web
+      description: "`web` issues a session cookie plus CSRF token; `mobile` issues bearer and refresh tokens."
+    SetupStatus:
+      type: object
+      additionalProperties: false
+      required:
+        - setupRequired
+      properties:
+        setupRequired:
+          type: boolean
+    BackupExportRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        passphrase:
+          type: string
+          minLength: 8
+          maxLength: 1024
+          description: Encrypts the download. Keep it safe; it cannot be recovered.
+        includeOidcLinks:
+          type: boolean
+          default: false
+          description: Include OIDC subject mappings (they can later be restored only with an explicit opt-in).
+    BackupFile:
+      type: object
+      description: >
+        Either a plain backup (`format` = `opentrolley-backup`: header fields,
+        `checksum` and `data`) or an encrypted envelope (`format` =
+        `opentrolley-backup-encrypted`). See website/developers/backup-format.md.
+      additionalProperties: true
+      required: [format, formatVersion]
+      properties:
+        format:
+          type: string
+          enum: [opentrolley-backup, opentrolley-backup-encrypted]
+        formatVersion:
+          type: integer
+    RestoreRequest:
+      type: object
+      additionalProperties: false
+      required: [backup]
+      properties:
+        backup:
+          $ref: "#/components/schemas/BackupFile"
+        passphrase:
+          type: string
+          description: Required for encrypted backups.
+        ownerPassword:
+          type: string
+          description: Password for the restored owner. Required unless the owner's OIDC link is restored.
+        restoreOidcLinks:
+          type: boolean
+          default: false
+          description: Re-create the OIDC subject mappings contained in the backup.
+        dryRun:
+          type: boolean
+          default: false
+    RestoreSummary:
+      type: object
+      additionalProperties: false
+      required: [dryRun, backup, household, counts, warnings]
+      properties:
+        dryRun:
+          type: boolean
+        backup:
+          type: object
+          additionalProperties: false
+          required:
+            - formatVersion
+            - appVersion
+            - schemaMigration
+            - catalogVersion
+            - createdAt
+            - includesOidcLinks
+          properties:
+            formatVersion:
+              type: integer
+            appVersion:
+              type: string
+            schemaMigration:
+              type: string
+            catalogVersion:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+            includesOidcLinks:
+              type: boolean
+        household:
+          type: object
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+        warnings:
+          type: array
+          items:
+            type: string
+    SetupRequest:
+      type: object
+      required:
+        - email
+        - password
+        - displayName
+        - householdName
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          description: 10-128 characters; rejected when too common or containing the email.
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        householdName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        client:
+          $ref: "#/components/schemas/ClientKind"
+        deviceName:
+          type: string
+          maxLength: 100
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+        client:
+          $ref: "#/components/schemas/ClientKind"
+        deviceName:
+          type: string
+          maxLength: 100
+    RefreshRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+    User:
+      type: object
+      required:
+        - id
+        - email
+        - displayName
+        - householdId
+        - role
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        displayName:
+          type: string
+        householdId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        role:
+          oneOf:
+            - $ref: "#/components/schemas/Role"
+            - type: "null"
+    SessionSummary:
+      type: object
+      required:
+        - id
+        - kind
+        - expiresAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/ClientKind"
+        expiresAt:
+          type: string
+          format: date-time
+    TokenPair:
+      type: object
+      required:
+        - tokenType
+        - accessToken
+        - refreshToken
+        - accessTokenExpiresAt
+        - refreshTokenExpiresAt
+      properties:
+        tokenType:
+          type: string
+          enum:
+            - Bearer
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+          description: Store only in platform secure storage (Keychain/Keystore).
+        accessTokenExpiresAt:
+          type: string
+          format: date-time
+        refreshTokenExpiresAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+    AuthResponse:
+      type: object
+      required:
+        - user
+        - session
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        session:
+          $ref: "#/components/schemas/SessionSummary"
+        csrfToken:
+          type: string
+          description: Web clients only. Send as `X-CSRF-Token` on mutating requests.
+        tokens:
+          $ref: "#/components/schemas/TokenPair"
+    CurrentSession:
+      type: object
+      required:
+        - user
+        - session
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        session:
+          $ref: "#/components/schemas/SessionSummary"
+        csrfToken:
+          type: string
+    SessionInfo:
+      type: object
+      required:
+        - id
+        - kind
+        - deviceName
+        - userAgent
+        - ipAddress
+        - createdAt
+        - lastUsedAt
+        - expiresAt
+        - current
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/ClientKind"
+        deviceName:
+          type:
+            - string
+            - "null"
+        userAgent:
+          type:
+            - string
+            - "null"
+        ipAddress:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        current:
+          type: boolean
+    SessionList:
+      type: object
+      required:
+        - sessions
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionInfo"
+    RevokedSessions:
+      type: object
+      required:
+        - revoked
+      properties:
+        revoked:
+          type: integer
+          minimum: 0
+    Locale:
+      type: string
+      enum:
+        - en
+        - nl
+      description: Default `en`.
+    Placement:
+      type: object
+      properties:
+        rank:
+          type: string
+          description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+        beforeId:
+          type: string
+          format: uuid
+        afterId:
+          type: string
+          format: uuid
+      additionalProperties: false
+      required: []
+      description: "Where to put the entity among its siblings (at most one of the three). Default: the end."
+    List:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        rank:
+          type: string
+          description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+        archivedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        deletedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        createdBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+        serverSeq:
+          type: string
+          pattern: ^[0-9]+$
+          description: int64 household sequence as a decimal string
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - rank
+        - archivedAt
+        - deletedAt
+        - createdBy
+        - createdAt
+        - updatedAt
+        - version
+        - serverSeq
+      description: A shopping list. `serverSeq`, `version` and `deletedAt` are sync groundwork.
+    ShoppingList:
+      allOf:
+        - $ref: "#/components/schemas/List"
+        - type: object
+          properties:
+            itemCount:
+              type: integer
+            checkedCount:
+              type: integer
+          required: []
+      description: A list; `itemCount`/`checkedCount` count non-deleted items when present.
+    ListOverview:
+      type: object
+      properties:
+        lists:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShoppingList"
+      additionalProperties: false
+      required:
+        - lists
+    CreateListRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        rank:
+          type: string
+          description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+        beforeId:
+          type: string
+          format: uuid
+        afterId:
+          type: string
+          format: uuid
+      additionalProperties: false
+      required:
+        - name
+    RenameListRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        expectedVersion:
+          type: integer
+          minimum: 1
+      additionalProperties: false
+      required:
+        - name
+    Item:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        listId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        catalogId:
+          type:
+            - string
+            - "null"
+        originalText:
+          type:
+            - string
+            - "null"
+        iconKey:
+          type:
+            - string
+            - "null"
+        quantity:
+          type:
+            - string
+            - "null"
+          description: Decimal string without trailing zeros.
+        unit:
+          type:
+            - string
+            - "null"
+        note:
+          type:
+            - string
+            - "null"
+        categoryId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        effectiveCategoryId:
+          type: string
+          format: uuid
+          description: "Category to display: the stored one unless it is hidden/deleted/unset, then the `other` category."
+        checked:
+          type: boolean
+        checkedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        checkedBy:
+          oneOf:
+            - type: object
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+              additionalProperties: false
+              required:
+                - id
+                - name
+            - type: "null"
+        rank:
+          type: string
+          description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+        createdBy:
+          oneOf:
+            - type: object
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+              additionalProperties: false
+              required:
+                - id
+                - name
+            - type: "null"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        deletedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        version:
+          type: integer
+        serverSeq:
+          type: string
+          pattern: ^[0-9]+$
+          description: int64 household sequence as a decimal string
+      additionalProperties: false
+      required:
+        - id
+        - listId
+        - name
+        - catalogId
+        - originalText
+        - iconKey
+        - quantity
+        - unit
+        - note
+        - categoryId
+        - effectiveCategoryId
+        - checked
+        - checkedAt
+        - checkedBy
+        - rank
+        - createdBy
+        - createdAt
+        - updatedAt
+        - deletedAt
+        - version
+        - serverSeq
+    ItemList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Item"
+      additionalProperties: false
+      required:
+        - items
+    CreateItemRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        catalogId:
+          type:
+            - string
+            - "null"
+          pattern: ^[a-z0-9][a-z0-9-]{0,99}$
+        originalText:
+          type:
+            - string
+            - "null"
+          maxLength: 300
+        iconKey:
+          type:
+            - string
+            - "null"
+        quantity:
+          oneOf:
+            - type: string
+              pattern: ^[0-9]{1,6}(\.[0-9]{1,6})?$
+              description: Decimal string, > 0 and <= 100000. A comma is accepted as separator on input.
+            - type: "null"
+        unit:
+          type:
+            - string
+            - "null"
+        note:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
+        categoryId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        onDuplicate:
+          type: string
+          enum:
+            - ask
+            - merge
+            - duplicate
+          description: Default `ask`.
+        rank:
+          type: string
+          description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+        beforeId:
+          type: string
+          format: uuid
+        afterId:
+          type: string
+          format: uuid
+      additionalProperties: false
+      required:
+        - name
+    CreateItemResponse:
+      type: object
+      properties:
+        item:
+          $ref: "#/components/schemas/Item"
+        merged:
+          type: boolean
+      additionalProperties: false
+      required:
+        - item
+        - merged
+    UpdateItemRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        catalogId:
+          type:
+            - string
+            - "null"
+        iconKey:
+          type:
+            - string
+            - "null"
+        quantity:
+          oneOf:
+            - type: string
+              pattern: ^[0-9]{1,6}(\.[0-9]{1,6})?$
+              description: Decimal string, > 0 and <= 100000. A comma is accepted as separator on input.
+            - type: "null"
+        unit:
+          type:
+            - string
+            - "null"
+        note:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
+        categoryId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        expectedVersion:
+          type: integer
+          minimum: 1
+      additionalProperties: false
+      required: []
+    QuickAddRequest:
+      type: object
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 300
+        locale:
+          $ref: "#/components/schemas/Locale"
+        onDuplicate:
+          type: string
+          enum:
+            - ask
+            - merge
+            - duplicate
+          description: Default `ask`.
+        categoryId:
+          type: string
+          format: uuid
+      additionalProperties: false
+      required:
+        - text
+    QuickAddResponse:
+      type: object
+      properties:
+        item:
+          $ref: "#/components/schemas/Item"
+        merged:
+          type: boolean
+        catalogId:
+          type:
+            - string
+            - "null"
+        parsed:
+          type: object
+          properties:
+            quantity:
+              type:
+                - string
+                - "null"
+            unit:
+              type:
+                - string
+                - "null"
+            name:
+              type: string
+          additionalProperties: false
+          required:
+            - quantity
+            - unit
+            - name
+      additionalProperties: false
+      required:
+        - item
+        - merged
+        - catalogId
+        - parsed
+    ClearCompletedResponse:
+      type: object
+      properties:
+        cleared:
+          type: integer
+        itemIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+      additionalProperties: false
+      required:
+        - cleared
+        - itemIds
+    Suggestion:
+      type: object
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+        catalogId:
+          type:
+            - string
+            - "null"
+        iconKey:
+          type:
+            - string
+            - "null"
+        categoryId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        unit:
+          type:
+            - string
+            - "null"
+        isFavorite:
+          type: boolean
+        recentCount:
+          type: integer
+        matchedAlias:
+          type: boolean
+        activeItemId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        score:
+          type: number
+      additionalProperties: false
+      required:
+        - key
+        - name
+        - catalogId
+        - iconKey
+        - categoryId
+        - unit
+        - isFavorite
+        - recentCount
+        - matchedAlias
+        - activeItemId
+        - score
+    SuggestionList:
+      type: object
+      properties:
+        suggestions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Suggestion"
+      additionalProperties: false
+      required:
+        - suggestions
+    AddFavoriteRequest:
+      type: object
+      properties:
+        catalogId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{0,99}$
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        unit:
+          type: string
+          description: Stable catalog unit key.
+        categoryId:
+          type: string
+          format: uuid
+        iconKey:
+          type: string
+      additionalProperties: false
+      required:
+        - name
+    Favorite:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        catalogId:
+          type:
+            - string
+            - "null"
+        name:
+          type: string
+        unit:
+          type:
+            - string
+            - "null"
+        categoryId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        iconKey:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+      required:
+        - id
+        - catalogId
+        - name
+        - unit
+        - categoryId
+        - iconKey
+        - createdAt
+    FavoriteList:
+      type: object
+      properties:
+        favorites:
+          type: array
+          items:
+            $ref: "#/components/schemas/Favorite"
+      additionalProperties: false
+      required:
+        - favorites
+    ClearedRecents:
+      type: object
+      properties:
+        cleared:
+          type: integer
+      additionalProperties: false
+      required:
+        - cleared
+    Category:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        catalogKey:
+          type:
+            - string
+            - "null"
+        label:
+          type:
+            - string
+            - "null"
+          description: Custom/overridden label; null uses the localized catalog label.
+        defaultLabel:
+          oneOf:
+            - type: object
+              properties:
+                en:
+                  type: string
+                nl:
+                  type: string
+              additionalProperties: false
+              required:
+                - en
+                - nl
+            - type: "null"
+        name:
+          type: string
+          description: Resolved display name for the requested locale.
+        iconKey:
+          type: string
+        hidden:
+          type: boolean
+        rank:
+          type: string
+          description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+        version:
+          type: integer
+        serverSeq:
+          type: string
+          pattern: ^[0-9]+$
+          description: int64 household sequence as a decimal string
+      additionalProperties: false
+      required:
+        - id
+        - catalogKey
+        - label
+        - defaultLabel
+        - name
+        - iconKey
+        - hidden
+        - rank
+        - version
+        - serverSeq
+    CategoryList:
+      type: object
+      properties:
+        categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/Category"
+      additionalProperties: false
+      required:
+        - categories
+    CreateCategoryRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+          minLength: 1
+          maxLength: 60
+        iconKey:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{0,63}$
+        hidden:
+          type: boolean
+        rank:
+          type: string
+          description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+        beforeId:
+          type: string
+          format: uuid
+        afterId:
+          type: string
+          format: uuid
+      additionalProperties: false
+      required:
+        - label
+    UpdateCategoryRequest:
+      type: object
+      properties:
+        label:
+          type:
+            - string
+            - "null"
+          minLength: 1
+          maxLength: 60
+        iconKey:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{0,63}$
+        hidden:
+          type: boolean
+        expectedVersion:
+          type: integer
+          minimum: 1
+      additionalProperties: false
+      required: []
+    DeletedCategory:
+      type: object
+      properties:
+        category:
+          $ref: "#/components/schemas/Category"
+        reassignedItems:
+          type: integer
+      additionalProperties: false
+      required:
+        - category
+        - reassignedItems
+    ListCategoryOrder:
+      type: object
+      properties:
+        categories:
+          type: array
+          items:
+            type: object
+            properties:
+              categoryId:
+                type: string
+                format: uuid
+              rank:
+                type: string
+                description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+              defaultRank:
+                type: string
+                description: Fractional-index rank; order siblings by (rank, id) as plain code units.
+              overridden:
+                type: boolean
+              hidden:
+                type: boolean
+              category:
+                $ref: "#/components/schemas/Category"
+            additionalProperties: false
+            required:
+              - categoryId
+              - rank
+              - defaultRank
+              - overridden
+              - hidden
+      additionalProperties: false
+      required:
+        - categories
+    ActivityEvent:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        serverSeq:
+          type: string
+          pattern: ^[0-9]+$
+          description: int64 household sequence as a decimal string
+        createdAt:
+          type: string
+          format: date-time
+        action:
+          type: string
+          description: e.g. list.created, item.checked, items.cleared, category.updated
+        targetType:
+          type: string
+          enum:
+            - list
+            - item
+            - category
+        targetId:
+          type: string
+          format: uuid
+        listId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        actor:
+          type: object
+          properties:
+            id:
+              type:
+                - string
+                - "null"
+              format: uuid
+            name:
+              type: string
+              description: Display-name snapshot; survives member removal.
+          additionalProperties: false
+          required:
+            - id
+            - name
+        summary:
+          type: object
+          additionalProperties: true
+          description: Non-sensitive metadata (names, quantities, changed field names); never notes.
+      additionalProperties: false
+      required:
+        - id
+        - serverSeq
+        - createdAt
+        - action
+        - targetType
+        - targetId
+        - listId
+        - actor
+        - summary
+    ActivityPage:
+      type: object
+      properties:
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActivityEvent"
+        nextCursor:
+          type:
+            - string
+            - "null"
+      additionalProperties: false
+      required:
+        - events
+        - nextCursor
+
+    AuthProviders:
+      type: object
+      required:
+        - localLoginEnabled
+        - oidc
+      properties:
+        localLoginEnabled:
+          type: boolean
+        oidc:
+          type: object
+          required: [enabled, buttonLabel]
+          properties:
+            enabled:
+              type: boolean
+            buttonLabel:
+              type: [string, "null"]
+    ChangePasswordRequest:
+      type: object
+      required:
+        - newPassword
+      properties:
+        currentPassword:
+          type: string
+          description: Required when the account already has a password.
+        newPassword:
+          type: string
+    TokenRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+    CreateInvitationRequest:
+      type: object
+      required:
+        - role
+      properties:
+        role:
+          type: string
+          enum: [admin, editor, viewer]
+        maxUses:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 1
+        expiresInHours:
+          type: integer
+          minimum: 1
+          maximum: 2160
+          default: 168
+        label:
+          type: string
+          maxLength: 100
+    Invitation:
+      type: object
+      required:
+        - id
+        - role
+        - label
+        - maxUses
+        - useCount
+        - expiresAt
+        - revokedAt
+        - createdAt
+        - createdById
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/Role"
+        label:
+          type:
+            - string
+            - "null"
+        maxUses:
+          type: integer
+        useCount:
+          type: integer
+        expiresAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        createdById:
+          type:
+            - string
+            - "null"
+          format: uuid
+        status:
+          type: string
+          enum: [active, expired, revoked, exhausted]
+    CreatedInvitation:
+      type: object
+      required:
+        - invitation
+        - token
+        - url
+        - qrPayload
+      properties:
+        invitation:
+          $ref: "#/components/schemas/Invitation"
+        token:
+          type: string
+          description: Shown once; only a hash is stored.
+        url:
+          type: string
+          description: Shareable web link.
+        qrPayload:
+          type: string
+          description: String to encode in a QR code (app deep link).
+    InvitationList:
+      type: object
+      required:
+        - invitations
+      properties:
+        invitations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Invitation"
+    InvitationPreview:
+      type: object
+      required:
+        - role
+        - householdName
+        - localLoginEnabled
+        - oidcEnabled
+        - oidcButtonLabel
+      properties:
+        role:
+          $ref: "#/components/schemas/Role"
+        householdName:
+          type: string
+        localLoginEnabled:
+          type: boolean
+        oidcEnabled:
+          type: boolean
+        oidcButtonLabel:
+          type:
+            - string
+            - "null"
+    RedeemInvitationRequest:
+      type: object
+      required:
+        - token
+        - email
+        - password
+        - displayName
+      properties:
+        token:
+          type: string
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        client:
+          $ref: "#/components/schemas/ClientKind"
+        deviceName:
+          type: string
+          maxLength: 100
+    Member:
+      type: object
+      required:
+        - userId
+        - email
+        - displayName
+        - role
+        - status
+        - disabledAt
+        - joinedAt
+        - hasPassword
+        - oidcLinked
+      properties:
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+        displayName:
+          type: string
+        role:
+          $ref: "#/components/schemas/Role"
+        status:
+          type: string
+          enum: [active, disabled]
+        disabledAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        joinedAt:
+          type: string
+          format: date-time
+        hasPassword:
+          type: boolean
+        oidcLinked:
+          type: boolean
+    MemberList:
+      type: object
+      required:
+        - members
+      properties:
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/Member"
+    ChangeRoleRequest:
+      type: object
+      required:
+        - role
+      properties:
+        role:
+          type: string
+          enum: [admin, editor, viewer]
+    TransferOwnershipRequest:
+      type: object
+      required:
+        - userId
+      properties:
+        userId:
+          type: string
+          format: uuid
+        demoteTo:
+          type: string
+          enum: [admin, editor, viewer]
+          default: admin
+    CreateRecoveryLinkRequest:
+      type: object
+      properties:
+        expiresInHours:
+          type: integer
+          minimum: 1
+          maximum: 168
+          default: 24
+    RecoveryLink:
+      type: object
+      required:
+        - id
+        - userId
+        - displayName
+        - expiresAt
+        - createdAt
+        - usedAt
+        - revokedAt
+        - createdById
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        usedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        revokedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        createdById:
+          type:
+            - string
+            - "null"
+          format: uuid
+        status:
+          type: string
+          enum: [active, used, revoked, expired]
+    CreatedRecoveryLink:
+      type: object
+      required:
+        - recoveryLink
+        - token
+        - url
+      properties:
+        recoveryLink:
+          $ref: "#/components/schemas/RecoveryLink"
+        token:
+          type: string
+          description: Shown once; only a hash is stored.
+        url:
+          type: string
+    RecoveryLinkList:
+      type: object
+      required:
+        - recoveryLinks
+      properties:
+        recoveryLinks:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecoveryLink"
+    RedeemRecoveryRequest:
+      type: object
+      required:
+        - token
+        - password
+      properties:
+        token:
+          type: string
+        password:
+          type: string
+    OidcStartRequest:
+      type: object
+      properties:
+        inviteToken:
+          type: string
+          description: Required to provision a new account from an OIDC identity.
+    OidcAuthorization:
+      type: object
+      required:
+        - authorizationUrl
+      properties:
+        authorizationUrl:
+          type: string
+          format: uri
+    OidcIdentity:
+      type: object
+      required:
+        - id
+        - issuer
+        - email
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        issuer:
+          type: string
+        email:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+    OidcIdentityList:
+      type: object
+      required:
+        - identities
+      properties:
+        identities:
+          type: array
+          items:
+            $ref: "#/components/schemas/OidcIdentity"
+    SettingValue:
+      type:
+        - string
+        - integer
+        - "null"
+    AdminSetting:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          key,
+          group,
+          type,
+          secret,
+          value,
+          isSet,
+          locked,
+          source,
+          default,
+          min,
+          max,
+          envOnly,
+          env,
+        ]
+      properties:
+        key:
+          type: string
+        group:
+          type: string
+          enum: [retention, push, oidc]
+        type:
+          type: string
+          enum: [int, string]
+        secret:
+          type: boolean
+        value:
+          $ref: "#/components/schemas/SettingValue"
+        isSet:
+          type: boolean
+        locked:
+          type: boolean
+          description: Controlled by the environment; cannot be changed here.
+        source:
+          type: string
+          enum: [env, database, default]
+        default:
+          $ref: "#/components/schemas/SettingValue"
+        min:
+          type:
+            - integer
+            - "null"
+        max:
+          type:
+            - integer
+            - "null"
+        envOnly:
+          type: boolean
+        env:
+          type: string
+          description: Name of the overriding environment variable.
+    RetentionSettings:
+      type: object
+      additionalProperties: false
+      required: [completedItemsDays, activityDays, tombstoneDays]
+      properties:
+        completedItemsDays:
+          type: integer
+        activityDays:
+          type: integer
+        tombstoneDays:
+          type: integer
+    AdminSettings:
+      type: object
+      additionalProperties: false
+      required: [household, settings, retention]
+      properties:
+        household:
+          type: object
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        settings:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminSetting"
+        retention:
+          $ref: "#/components/schemas/RetentionSettings"
+    UpdateAdminSettingsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        householdName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        settings:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/SettingValue"
+    JobRun:
+      type: object
+      additionalProperties: false
+      required:
+        [id, name, trigger, status, startedAt, finishedAt, counts, error]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        trigger:
+          type: string
+          enum: [schedule, manual]
+        status:
+          type: string
+          enum: [running, success, failed]
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+        error:
+          type:
+            - string
+            - "null"
+    AdminStatus:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          version,
+          database,
+          migrations,
+          jobs,
+          jobRuns,
+          counts,
+          sync,
+          oidc,
+          push,
+          retention,
+        ]
+      properties:
+        version:
+          type: string
+        database:
+          type: object
+          additionalProperties: false
+          required: [ok]
+          properties:
+            ok:
+              type: boolean
+        migrations:
+          type: object
+          additionalProperties: false
+          required: [applied, pending, latest]
+          properties:
+            applied:
+              type: integer
+            pending:
+              type: integer
+            latest:
+              type:
+                - string
+                - "null"
+        jobs:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, schedule, enabled, lastRun]
+            properties:
+              name:
+                type: string
+              schedule:
+                type: string
+                description: Cron expression (server time zone).
+              enabled:
+                type: boolean
+              lastRun:
+                oneOf:
+                  - $ref: "#/components/schemas/JobRun"
+                  - type: "null"
+        jobRuns:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobRun"
+        counts:
+          type: object
+          additionalProperties: false
+          required:
+            [
+              members,
+              lists,
+              activeItems,
+              completedItems,
+              tombstones,
+              activityEvents,
+              recents,
+            ]
+          properties:
+            members:
+              type: integer
+            lists:
+              type: integer
+            activeItems:
+              type: integer
+            completedItems:
+              type: integer
+            tombstones:
+              type: integer
+            activityEvents:
+              type: integer
+            recents:
+              type: integer
+        sync:
+          type: object
+          additionalProperties: false
+          required: [purgedThroughSeq]
+          properties:
+            purgedThroughSeq:
+              type: string
+              pattern: ^[0-9]+$
+              description: Cursors older than this require a full resync.
+        oidc:
+          type: object
+          additionalProperties: false
+          required: [configured, localLoginEnabled]
+          properties:
+            configured:
+              type: boolean
+            localLoginEnabled:
+              type: boolean
+        push:
+          type: object
+          additionalProperties: false
+          required:
+            [
+              webPushConfigured,
+              expoConfigured,
+              enabled,
+              webSubscriptions,
+              expoRegistrations,
+              pendingDeliveries,
+              failedDeliveries,
+            ]
+          properties:
+            webPushConfigured:
+              type: boolean
+              description: VAPID keys exist (environment, settings or auto-generated).
+            expoConfigured:
+              type: boolean
+              description: An Expo access token is set (optional; Expo works without one).
+            enabled:
+              type: boolean
+              description: False when NOTIFICATIONS_ENABLED=false.
+            webSubscriptions:
+              type: integer
+            expoRegistrations:
+              type: integer
+            pendingDeliveries:
+              type: integer
+            failedDeliveries:
+              type: integer
+        retention:
+          $ref: "#/components/schemas/RetentionSettings"

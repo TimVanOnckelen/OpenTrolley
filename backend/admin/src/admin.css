@@ -1,0 +1,122 @@
+a {
+  color: var(--ot-color-primary);
+}
+.ot-button {
+  text-decoration: none;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ot-space-2);
+  margin-bottom: var(--ot-space-4);
+}
+.lead {
+  max-width: 60ch;
+  color: var(--ot-color-text-muted);
+}
+.status-grid {
+  display: grid;
+  gap: var(--ot-space-3);
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.status-grid li {
+  padding: var(--ot-space-4);
+  background: var(--ot-color-surface);
+  border: 1px solid var(--ot-color-border);
+  border-radius: var(--ot-radius-lg);
+}
+.badge {
+  display: inline-block;
+  padding: 0 var(--ot-space-2);
+  border-radius: var(--ot-radius-full);
+  background: var(--ot-color-success-soft);
+  color: var(--ot-color-on-success-soft);
+  font-weight: var(--ot-font-weight-semibold);
+}
+.muted {
+  color: var(--ot-color-text-muted);
+  font-size: 0.9em;
+}
+.badge--warn {
+  background: var(--ot-color-danger-soft, #fde8e8);
+  color: var(--ot-color-on-danger-soft, #7a1c1c);
+}
+.badge--muted {
+  background: var(--ot-color-surface);
+  color: var(--ot-color-text-muted);
+  border: 1px solid var(--ot-color-border);
+}
+.card {
+  padding: var(--ot-space-4);
+  margin-bottom: var(--ot-space-3);
+  background: var(--ot-color-surface);
+  border: 1px solid var(--ot-color-border);
+  border-radius: var(--ot-radius-lg);
+}
+.card-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.card-list > .card {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ot-space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+.form-grid {
+  display: grid;
+  gap: var(--ot-space-3);
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  align-items: end;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ot-space-2);
+}
+.table-wrap {
+  overflow-x: auto;
+}
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.data-table th,
+.data-table td {
+  padding: var(--ot-space-2) var(--ot-space-3);
+  text-align: left;
+  border-bottom: 1px solid var(--ot-color-border);
+  vertical-align: middle;
+}
+.copy-row {
+  display: flex;
+  gap: var(--ot-space-2);
+}
+.qr {
+  width: 14rem;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--ot-color-border);
+}
+.setting-row {
+  display: flex;
+  gap: var(--ot-space-2);
+  align-items: end;
+  flex-wrap: wrap;
+}
+.forbidden {
+  max-width: 40rem;
+  margin: 4rem auto;
+}
+.ot-field + .ot-field {
+  margin-top: var(--ot-space-3);
+}
+.status-grid + h2,
+.card-list + h2 {
+  margin-top: var(--ot-space-6);
+}

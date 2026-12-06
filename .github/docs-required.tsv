@@ -1,0 +1,15 @@
+# Used by scripts/check-docs-required.sh (CI job "docs-required").
+# For a PR containing a `feat` commit/title: when a changed file matches the code
+# pattern (extended regex), at least one changed file must match the docs pattern.
+# Columns (tab separated): code pattern <TAB> docs pattern <TAB> hint (see AGENTS.md "Documentation").
+^(packages/sync/|backend/src/modules/(sync|ws)/)	^website/developers/sync-protocol\.md$	website/developers/sync-protocol.md
+^backend/src/modules/backup/	^website/(developers/backup-format|docs/admin/operations)\.md$	website/developers/backup-format.md or website/docs/admin/operations.md
+^backend/prisma/	^website/(docs/admin/operations|developers/backup-format)\.md$	website/docs/admin/operations.md
+^(backend/src/config\.ts|Dockerfile|docker-compose[^/]*\.yml|deploy/)	^website/docs/admin/(deployment|environment)\.md$	website/docs/admin/deployment.md or environment.md
+^backend/src/modules/notifications/	^website/docs/(admin|user)/notifications\.md$	website/docs/admin/notifications.md
+^(backend/src/(metrics|logging)\.ts|backend/src/modules/(admin|jobs|health|settings)/)	^website/docs/admin/operations\.md$	website/docs/admin/operations.md
+^mobile/	^website/developers/mobile\.md$	website/developers/mobile.md
+^packages/catalog/	^website/developers/catalog\.md$	website/developers/catalog.md
+^(e2e/|\.github/workflows/ci\.yml|scripts/test-)	^website/developers/testing\.md$	website/developers/testing.md
+^(\.github/workflows/(release-please|docker-publish|docker-dev|mobile-build)\.yml|\.github/release-please-config\.json)	^website/developers/releasing\.md$	website/developers/releasing.md
+^(packages/design-tokens/src|packages/ui/src)	^website/developers/design-style-guide\.md$	website/developers/design-style-guide.md

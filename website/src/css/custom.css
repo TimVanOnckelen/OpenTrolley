@@ -1,0 +1,186 @@
+/**
+ * Any CSS included here will be global. The classic template
+ * bundles Infima by default. Infima is a CSS framework designed to
+ * work well for content-centric websites.
+ */
+
+/* OpenTrolley brand: green palette from packages/design-tokens */
+:root {
+  --ifm-color-primary: #0b6b4f;
+  --ifm-color-primary-dark: #085540;
+  --ifm-color-primary-darker: #06402f;
+  --ifm-color-primary-darkest: #042b20;
+  --ifm-color-primary-light: #0e7f5e;
+  --ifm-color-primary-lighter: #10896a;
+  --ifm-color-primary-lightest: #139a77;
+  --ifm-code-font-size: 95%;
+  --ifm-font-family-base:
+    system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --ifm-font-family-monospace: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ifm-background-color: #f3faf6;
+  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.1);
+}
+
+/* For readability concerns, you should choose a lighter palette in dark mode. */
+[data-theme="dark"] {
+  --ifm-color-primary: #5fd3a3;
+  --ifm-color-primary-dark: #4cc796;
+  --ifm-color-primary-darker: #3fbf8c;
+  --ifm-color-primary-darkest: #2fa070;
+  --ifm-color-primary-light: #7ee0b8;
+  --ifm-color-primary-lighter: #8fe6c2;
+  --ifm-color-primary-lightest: #a3ebcd;
+  --ifm-background-color: #0e1f19;
+  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.3);
+}
+
+/* ── OpenTrolley-styled Mermaid diagrams ───────────────────────────────────────
+   Colors follow web/src/index.css (--fam-* tokens). Nodes opt into a role
+   with `class <node> people|app|server|feature|store|optional|bg` in the
+   diagram source; anything without a role gets the neutral card look. */
+:root {
+  --dg-surface: #ffffff;
+  --dg-border: #d6e5dc;
+  --dg-text: #0e1f19;
+  --dg-muted: #4f6e60;
+  --dg-line: #4f6e60;
+  --dg-group-bg: rgba(11, 107, 79, 0.04);
+  --dg-group-border: #bfe3d1;
+  --dg-primary: #0b6b4f;
+  --dg-primary-text: #ffffff;
+  --dg-tint: #d6efe3;
+  --dg-tint-border: #5fd3a3;
+  --dg-accent: #ed835e;
+  --dg-accent-bg: #fbe2d4;
+  --dg-accent-text: #a8492a;
+  --dg-gold-bg: #fff3dd;
+  --dg-gold-border: #eeb154;
+  --dg-gold-text: #5c3d0a;
+}
+[data-theme="dark"] {
+  --dg-surface: #173128;
+  --dg-border: #2c4b3f;
+  --dg-text: #e6f4ed;
+  --dg-muted: #9fbfb0;
+  --dg-line: #82a595;
+  --dg-group-bg: rgba(95, 211, 163, 0.08);
+  --dg-group-border: #2d5f4a;
+  --dg-primary: #5fd3a3;
+  --dg-primary-text: #05271b;
+  --dg-tint: #1a4234;
+  --dg-tint-border: #a3ebcd;
+  --dg-accent: #ed835e;
+  --dg-accent-bg: #4a2a1f;
+  --dg-accent-text: #f6b49b;
+  --dg-gold-bg: #3d3018;
+  --dg-gold-border: #b9791f;
+  --dg-gold-text: #ffe6ad;
+}
+
+.docusaurus-mermaid-container {
+  margin: 1.5rem 0;
+  padding: 1rem;
+  border-radius: 18px;
+  background: var(--dg-surface);
+  border: 1px solid var(--dg-border);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  overflow-x: auto;
+}
+.docusaurus-mermaid-container svg {
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif !important;
+}
+.docusaurus-mermaid-container svg .label,
+.docusaurus-mermaid-container svg .nodeLabel,
+.docusaurus-mermaid-container svg .label text,
+.docusaurus-mermaid-container svg span {
+  color: var(--dg-text) !important;
+  fill: var(--dg-text) !important;
+}
+
+/* Default node: a white OpenTrolley card. */
+.docusaurus-mermaid-container svg .node rect,
+.docusaurus-mermaid-container svg .node polygon,
+.docusaurus-mermaid-container svg .node path,
+.docusaurus-mermaid-container svg .node circle {
+  fill: var(--dg-surface) !important;
+  stroke: var(--dg-border) !important;
+  stroke-width: 1.5px !important;
+}
+.docusaurus-mermaid-container svg .node rect {
+  rx: 12px;
+  ry: 12px;
+}
+
+/* Groups (subgraphs): soft tinted panels with a muted uppercase title. */
+.docusaurus-mermaid-container svg .cluster rect {
+  fill: var(--dg-group-bg) !important;
+  stroke: var(--dg-group-border) !important;
+  stroke-width: 1px !important;
+  rx: 16px;
+  ry: 16px;
+}
+.docusaurus-mermaid-container svg .cluster-label .nodeLabel,
+.docusaurus-mermaid-container svg .cluster-label span {
+  color: var(--dg-muted) !important;
+}
+
+/* Arrows. */
+.docusaurus-mermaid-container svg .flowchart-link {
+  stroke: var(--dg-line) !important;
+  stroke-width: 1.5px !important;
+}
+.docusaurus-mermaid-container svg marker path,
+.docusaurus-mermaid-container svg .marker {
+  fill: var(--dg-line) !important;
+  stroke: var(--dg-line) !important;
+}
+.docusaurus-mermaid-container svg .edgeLabel,
+.docusaurus-mermaid-container svg .edgeLabel rect,
+.docusaurus-mermaid-container svg .edgeLabel p {
+  background-color: var(--dg-surface) !important;
+  fill: var(--dg-surface) !important;
+  color: var(--dg-muted) !important;
+}
+
+/* Roles. */
+.docusaurus-mermaid-container svg .node.people rect,
+.docusaurus-mermaid-container svg .node.people path {
+  fill: var(--dg-accent-bg) !important;
+  stroke: var(--dg-accent) !important;
+}
+.docusaurus-mermaid-container svg .node.people .nodeLabel {
+  color: var(--dg-accent-text) !important;
+}
+.docusaurus-mermaid-container svg .node.app rect {
+  fill: var(--dg-tint) !important;
+  stroke: var(--dg-tint-border) !important;
+}
+.docusaurus-mermaid-container svg .node.server rect,
+.docusaurus-mermaid-container svg .node.server path,
+.docusaurus-mermaid-container svg .node.server polygon {
+  fill: var(--dg-primary) !important;
+  stroke: var(--dg-primary) !important;
+  filter: drop-shadow(0 4px 10px rgba(11, 107, 79, 0.3));
+}
+.docusaurus-mermaid-container svg .node.server .nodeLabel {
+  color: var(--dg-primary-text) !important;
+}
+.docusaurus-mermaid-container svg .node.store path,
+.docusaurus-mermaid-container svg .node.store rect {
+  fill: var(--dg-gold-bg) !important;
+  stroke: var(--dg-gold-border) !important;
+}
+.docusaurus-mermaid-container svg .node.store .nodeLabel {
+  color: var(--dg-gold-text) !important;
+}
+.docusaurus-mermaid-container svg .node.optional rect {
+  stroke-dasharray: 5 4;
+}
+.docusaurus-mermaid-container svg .node.optional .nodeLabel {
+  color: var(--dg-muted) !important;
+}

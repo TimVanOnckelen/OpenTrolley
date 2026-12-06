@@ -1,0 +1,19 @@
+# Exposes the stack through a Cloudflare Tunnel (no open inbound ports, no Caddy):
+#   CLOUDFLARE_TUNNEL_TOKEN=... PUBLIC_URL=https://lists.example.com \
+#     docker compose -f docker-compose.yml -f deploy/docker-compose.tunnel.yml up -d
+# Configure the tunnel's public hostname to point at http://app:3000.
+services:
+  app:
+    # Only the tunnel talks to the app; do not publish it on the host.
+    ports: !reset []
+    environment:
+      TRUST_PROXY: "1"
+  cloudflared:
+    image: cloudflare/cloudflared:2025.11.1
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      app:
+        condition: service_healthy
