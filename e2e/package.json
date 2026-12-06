@@ -10,7 +10,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --dir src",
-    "e2e": "npm run build -w @opentrolley/web -w @opentrolley/backend --silent && node tests/reset-db.mjs && playwright test",
+    "e2e": "npm run build -w @opentrolley/web -w @opentrolley/backend-admin -w @opentrolley/backend --silent && node tests/reset-db.mjs && playwright test",
     "perf": "npm run build -w @opentrolley/web -w @opentrolley/backend -w @opentrolley/backend-admin --silent && node perf/run.mjs"
   },
   "devDependencies": {
