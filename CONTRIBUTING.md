@@ -56,5 +56,5 @@ Use [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): 
 
 - Follow [AGENTS.md](AGENTS.md); it is the single source of contributor and agent rules, including the table of which docs a change must update. A `feat` PR without matching docs fails the `docs-required` check (override: `docs-not-needed` label or a `Docs-not-needed: <reason>` line).
 - Changing a database model needs a committed Prisma migration. CI upgrades a database from the previous release to verify it.
-- Releases are automated by release-please from commit messages; see [docs/releasing.md](docs/releasing.md).
+- Releases are automated by release-please from commit messages; see [the releasing guide](https://timvanonckelen.github.io/OpenTrolley/developers/releasing).
 - Pin GitHub Actions to full commit SHAs (`scripts/check-actions-pinned.sh`).

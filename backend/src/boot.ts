@@ -68,7 +68,7 @@ export async function assertDatabaseNotNewer(
   throw new DatabaseNewerError(
     `Refusing to start: the database was upgraded by a newer OpenTrolley than this one (${version}). ` +
       `It has migration(s) this version does not know about: ${unknown.join(", ")}. ` +
-      `Nothing was migrated or started. Run the newer image again, or restore a database backup taken before the upgrade (docs/operations.md, "Upgrades and downgrades").`,
+      `Nothing was migrated or started. Run the newer image again, or restore a database backup taken before the upgrade (website/docs/admin/operations.md, "Upgrades and downgrades").`,
     unknown,
   );
 }

@@ -14,11 +14,11 @@ Please report vulnerabilities privately through GitHub's [private vulnerability 
 
 We acknowledge reports as soon as possible and work with you on a coordinated fix and disclosure.
 
-Threat model, controls and the self-hoster hardening checklist: [docs/security.md](docs/security.md).
+Threat model, controls and the self-hoster hardening checklist: [Security and privacy](https://timvanonckelen.github.io/OpenTrolley/admin/security).
 
 ## Security practices for operators
 
-- Run OpenTrolley behind a TLS reverse proxy and set `PUBLIC_URL` and `TRUST_PROXY` correctly (`docs/deployment.md`).
+- Run OpenTrolley behind a TLS reverse proxy and set `PUBLIC_URL` and `TRUST_PROXY` correctly ([deployment guide](https://timvanonckelen.github.io/OpenTrolley/admin/deployment)).
 - Keep `SESSION_SECRET`, the database password and backup passphrases private; never commit them.
 - Pin a stable image version instead of `latest` and keep the host, Docker and PostgreSQL up to date.
-- Take and test backups before upgrading (`docs/operations.md`).
+- Take and test backups before upgrading ([operations guide](https://timvanonckelen.github.io/OpenTrolley/admin/operations)).

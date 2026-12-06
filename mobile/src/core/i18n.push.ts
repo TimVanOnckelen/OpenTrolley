@@ -15,7 +15,7 @@ export const pushEn = {
     "Notifications are blocked for OpenTrolley. Allow them in your device settings, then try again.",
   "notif.push.openSettings": "Open device settings",
   "notif.push.noProject":
-    "This build of the app has no push project configured, so push is unavailable. If you built the app yourself, set EAS_PROJECT_ID (see docs/mobile.md). Notifications still work in the web app.",
+    "This build of the app has no push project configured, so push is unavailable. If you built the app yourself, set EAS_PROJECT_ID (see website/developers/mobile.md). Notifications still work in the web app.",
   "notif.push.simulator":
     "Push notifications need a physical device, not a simulator or emulator.",
   "notif.push.unsupported": "Push notifications are not supported here.",
@@ -59,7 +59,7 @@ export const pushNl: Record<keyof typeof pushEn, string> = {
     "Meldingen zijn geblokkeerd voor OpenTrolley. Sta ze toe in de instellingen van je apparaat en probeer opnieuw.",
   "notif.push.openSettings": "Open apparaatinstellingen",
   "notif.push.noProject":
-    "Deze versie van de app heeft geen pushproject ingesteld, dus push is niet beschikbaar. Heb je de app zelf gebouwd, stel dan EAS_PROJECT_ID in (zie docs/mobile.md). Meldingen werken nog wel in de webapp.",
+    "Deze versie van de app heeft geen pushproject ingesteld, dus push is niet beschikbaar. Heb je de app zelf gebouwd, stel dan EAS_PROJECT_ID in (zie website/developers/mobile.md). Meldingen werken nog wel in de webapp.",
   "notif.push.simulator":
     "Pushmeldingen vragen een fysiek apparaat, geen simulator of emulator.",
   "notif.push.unsupported": "Pushmeldingen worden hier niet ondersteund.",

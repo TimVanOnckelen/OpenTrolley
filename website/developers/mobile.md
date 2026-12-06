@@ -221,7 +221,7 @@ Without `EAS_PROJECT_ID` the app builds and runs normally; the Notifications scr
 
 ### Privacy
 
-Push is optional and off until the user enables it per server. When enabled, the server sends the notification (list name as title, a count line as body, optionally up to three item names if `includeNames` is on, plus `{ listId, kind, counts }`) to the Expo Push Service, which relays it to Apple (APNs) or Google (FCM); those three parties can read it, and they learn the device token. Notes, quantities, e-mail addresses and tokens are never included. The app sends no analytics and talks to Expo only through the OS push token fetch (`getExpoPushTokenAsync`). See `docs/notifications.md`.
+Push is optional and off until the user enables it per server. When enabled, the server sends the notification (list name as title, a count line as body, optionally up to three item names if `includeNames` is on, plus `{ listId, kind, counts }`) to the Expo Push Service, which relays it to Apple (APNs) or Google (FCM); those three parties can read it, and they learn the device token. Notes, quantities, e-mail addresses and tokens are never included. The app sends no analytics and talks to Expo only through the OS push token fetch (`getExpoPushTokenAsync`). See [Notifications](/admin/notifications).
 
 ## Real-device manual test checklist (OT-022 acceptance)
 

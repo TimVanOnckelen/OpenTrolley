@@ -106,7 +106,7 @@ class Blocked extends Error {
 const EMPTY: ReadonlySet<string> = new Set();
 
 /**
- * Push-then-pull synchronization for one server profile (SPEC 5.9, docs/sync-protocol.md).
+ * Push-then-pull synchronization for one server profile (SPEC 5.9, website/developers/sync-protocol.md).
  * Everything the engine sends or stores is tied to `binding`; `stop()` invalidates any
  * in-flight request so a late response can never be applied after a profile switch.
  */

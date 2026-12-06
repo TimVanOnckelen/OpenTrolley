@@ -1,10 +1,15 @@
+---
+title: Security and privacy
+description: Threat model, security controls and what is tested automatically.
+---
+
 # Security and privacy
 
 Summary of OpenTrolley's threat model, the controls that implement it, what is
 tested automatically, and a hardening checklist for self-hosters. To report a
 vulnerability, use GitHub's private vulnerability reporting as described in
-[SECURITY.md](../SECURITY.md). Requirements: [SPEC section 8](SPEC.md),
-[5.2](SPEC.md) and [5.3](SPEC.md).
+[SECURITY.md](https://github.com/TimVanOnckelen/OpenTrolley/blob/main/SECURITY.md). Requirements: [SPEC section 8](https://github.com/TimVanOnckelen/OpenTrolley/blob/main/docs/SPEC.md),
+[5.2](https://github.com/TimVanOnckelen/OpenTrolley/blob/main/docs/SPEC.md) and [5.3](https://github.com/TimVanOnckelen/OpenTrolley/blob/main/docs/SPEC.md).
 
 ## Threat model (summary)
 
@@ -60,7 +65,7 @@ attacks).
   platform secure storage (iOS Keychain, Android Keystore via `expo-secure-store`)
   plus an in-memory access token; never in AsyncStorage, logs or backups of
   unencrypted app data. Rooted/jailbroken devices are out of scope. See
-  [mobile.md](mobile.md).
+  [mobile.md](/developers/mobile).
 - **Recovery** is administrator-assisted only: a single-use, expiring link that
   the admin shares manually; no email-based reset exists, so there is no reset
   oracle. **OIDC** (optional) uses authorization code + PKCE, requires a valid
@@ -69,7 +74,7 @@ attacks).
 
 ### Authorization
 
-- One central policy map ([`backend/src/modules/auth/policy.ts`](../backend/src/modules/auth/policy.ts))
+- One central policy map ([`backend/src/modules/auth/policy.ts`](https://github.com/TimVanOnckelen/OpenTrolley/blob/main/backend/src/modules/auth/policy.ts))
   gives the minimum household role per action (viewer < editor < admin < owner);
   every household route and every sync mutation is checked server-side.
 - Every query is scoped by the caller's household. Objects of another household
@@ -168,7 +173,7 @@ Export is owner-only, POST-only (so a passphrase never appears in a URL or log),
 rate limited, `no-store`, and optionally encrypted with a passphrase (scrypt +
 AES-GCM). Exports never contain password hashes, sessions, push tokens or
 secrets; OIDC links are included only on request. Restore onto a server that has
-users is refused. See [backup-format.md](backup-format.md).
+users is refused. See [backup-format.md](/developers/backup-format).
 
 ## Dependencies and supply chain
 

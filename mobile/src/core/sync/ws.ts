@@ -1,5 +1,5 @@
 /**
- * WebSocket hint channel (docs/sync-protocol.md, OT-016). Messages are only hints to pull:
+ * WebSocket hint channel (website/developers/sync-protocol.md, OT-016). Messages are only hints to pull:
  * missing or duplicated ones are harmless. The client reconnects with exponential backoff
  * and jitter, and renews the access token before every (re)connect.
  */

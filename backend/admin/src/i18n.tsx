@@ -197,7 +197,7 @@ const en = {
   "backup.download": "Download backup",
   "backup.done": "Backup downloaded",
   "backup.restoreNote":
-    "To restore, start a fresh server and use the restore option on the setup screen, or run the restore CLI (see docs/operations.md).",
+    "To restore, start a fresh server and use the restore option on the setup screen, or run the restore CLI (see the operations guide in the documentation).",
   "status.title": "Status",
   "status.lead": "Health, data and maintenance jobs.",
   "status.version": "Version",
@@ -437,7 +437,7 @@ const nl: Record<MessageKey, string> = {
   "backup.download": "Back-up downloaden",
   "backup.done": "Back-up gedownload",
   "backup.restoreNote":
-    "Terugzetten doe je op een nieuwe server via de herstelopdracht in het installatiescherm, of met de restore-CLI (zie docs/operations.md).",
+    "Terugzetten doe je op een nieuwe server via de herstelopdracht in het installatiescherm, of met de restore-CLI (zie de beheerdershandleiding Operations in de documentatie).",
   "status.title": "Status",
   "status.lead": "Gezondheid, gegevens en onderhoudstaken.",
   "status.version": "Versie",

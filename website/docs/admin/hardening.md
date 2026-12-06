@@ -6,8 +6,7 @@ description: A practical checklist for running OpenTrolley safely on the interne
 # Security hardening checklist
 
 OpenTrolley is designed to be safe by default, but the server is yours to protect. The project's security model, supported versions and how to report a vulnerability are in
-[`SECURITY.md`](https://github.com/TimVanOnckelen/OpenTrolley/blob/main/SECURITY.md). A deeper threat model and review notes are kept in
-[`docs/security.md`](https://github.com/TimVanOnckelen/OpenTrolley/blob/main/docs/security.md) in the repository.
+[`SECURITY.md`](https://github.com/TimVanOnckelen/OpenTrolley/blob/main/SECURITY.md). The threat model, the controls that implement it and what is tested automatically are described in [Security and privacy](security.md).
 
 ## Before you expose it
 

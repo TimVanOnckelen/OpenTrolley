@@ -1517,7 +1517,7 @@ paths:
         `duplicate: true`). Authorization and validation are re-checked per mutation: a viewer's
         mutation is returned as `rejected` with `insufficient_role`, never dropped. Rejections with
         `retryable: true` (for example `entity_not_found` when a dependent mutation was sent before
-        its create) are not recorded and may be resent unchanged. See `docs/sync-protocol.md`.
+        its create) are not recorded and may be resent unchanged. See `website/developers/sync-protocol.md`.
       tags: [sync]
       security:
         - cookieAuth: []
@@ -2341,7 +2341,7 @@ paths:
         registrations and secret settings are never included. OIDC subject
         mappings are included only with `includeOidcLinks`. With `passphrase`
         the file is an AES-256-GCM envelope (scrypt key derivation). The format
-        is documented in docs/backup-format.md.
+        is documented in website/developers/backup-format.md.
       tags: [admin]
       security:
         - cookieAuth: []
@@ -2998,7 +2998,7 @@ components:
       description: >
         Either a plain backup (`format` = `opentrolley-backup`: header fields,
         `checksum` and `data`) or an encrypted envelope (`format` =
-        `opentrolley-backup-encrypted`). See docs/backup-format.md.
+        `opentrolley-backup-encrypted`). See website/developers/backup-format.md.
       additionalProperties: true
       required: [format, formatVersion]
       properties:

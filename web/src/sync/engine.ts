@@ -1,5 +1,5 @@
 /**
- * Sync engine (SPEC 5.9, 7.5, docs/sync-protocol.md): initial snapshot, then
+ * Sync engine (SPEC 5.9, 7.5, website/developers/sync-protocol.md): initial snapshot, then
  * repeated cycles of "push the outbox in order, pull everything after the
  * cursor". Cycles are triggered by WebSocket hints, window focus, coming back
  * online, a slow interval and local edits. A hint is only a trigger: missed or

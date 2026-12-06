@@ -5,7 +5,7 @@ import { z } from "zod";
 import { AppError } from "../../errors.js";
 
 /**
- * OpenTrolley backup format (SPEC 5.11, docs/backup-format.md).
+ * OpenTrolley backup format (SPEC 5.11, website/developers/backup-format.md).
  *
  * A backup is one JSON document: `{ ...meta, checksum, data }`. The checksum is
  * the SHA-256 of the canonical JSON (sorted keys, no whitespace) of

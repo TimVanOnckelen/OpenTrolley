@@ -57,22 +57,22 @@ API prefix `/api/v1`. Errors are `{ "error": { "code", "message", "details"? } }
 
 Documentation is mandatory for every `feat` in the same PR. CI's `docs-required` job maps changed code to the docs below (rules in `.github/docs-required.tsv`) and fails a `feat` PR that changed code without touching the matching doc. Override with the `docs-not-needed` label or a `Docs-not-needed: <reason>` line in the PR description or a commit, only when there is nothing user-, admin- or developer-visible to document. Fixes and refactors need docs only when they change documented behavior.
 
-| Change                                                                                            | Doc to update                                                                |
-| ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| REST endpoint, request/response field, auth, error or pagination convention                       | `packages/api-client/openapi/openapi.yaml` (then `npm run generate`)         |
-| Sync protocol, WebSocket messages, conflict rules (`packages/sync`, `modules/sync`, `modules/ws`) | `website/developers/sync-protocol.md`                                        |
-| Backup/export format, restore behavior (`modules/backup`)                                         | `website/developers/backup-format.md` and `website/docs/admin/operations.md` |
-| Database schema or migrations (`backend/prisma`)                                                  | `website/docs/admin/operations.md` (upgrades, rollback, backups)             |
-| Env var, config, Docker image, Compose service or overlay, deploy step                            | `website/docs/admin/deployment.md`                                           |
-| Push, notification channels or preferences                                                        | `website/docs/admin/notifications.md`                                        |
-| Metrics, logging, health, retention, jobs, admin operations                                       | `website/docs/admin/operations.md`                                           |
-| Mobile app behavior, server switching, EAS or store configuration                                 | `website/developers/mobile.md`                                               |
-| Catalog content, licensing or format                                                              | `website/developers/catalog.md`                                              |
-| Test tooling, e2e, CI gates                                                                       | `website/developers/testing.md`                                              |
-| Release process, workflows, secrets, device matrix                                                | `website/developers/releasing.md`                                            |
-| Design tokens, shared UI, visual language                                                         | `website/developers/design-style-guide.md`                                   |
-| Contribution rules or PR process                                                                  | `CONTRIBUTING.md` and this file                                              |
-| Security-relevant change (auth, secrets, permissions)                                             | `SECURITY.md` and `website/docs/admin/deployment.md`                         |
+| Change                                                                                            | Doc to update                                                                          |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| REST endpoint, request/response field, auth, error or pagination convention                       | `packages/api-client/openapi/openapi.yaml` (then `npm run generate`)                   |
+| Sync protocol, WebSocket messages, conflict rules (`packages/sync`, `modules/sync`, `modules/ws`) | `website/developers/sync-protocol.md`                                                  |
+| Backup/export format, restore behavior (`modules/backup`)                                         | `website/developers/backup-format.md` and `website/docs/admin/operations.md`           |
+| Database schema or migrations (`backend/prisma`)                                                  | `website/docs/admin/operations.md` (upgrades, rollback, backups)                       |
+| Env var, config, Docker image, Compose service or overlay, deploy step                            | `website/docs/admin/deployment.md`                                                     |
+| Push, notification channels or preferences                                                        | `website/docs/admin/notifications.md`                                                  |
+| Metrics, logging, health, retention, jobs, admin operations                                       | `website/docs/admin/operations.md`                                                     |
+| Mobile app behavior, server switching, EAS or store configuration                                 | `website/developers/mobile.md`                                                         |
+| Catalog content, licensing or format                                                              | `website/developers/catalog.md`                                                        |
+| Test tooling, e2e, CI gates                                                                       | `website/developers/testing.md`                                                        |
+| Release process, workflows, secrets, device matrix                                                | `website/developers/releasing.md`                                                      |
+| Design tokens, shared UI, visual language                                                         | `website/developers/design-style-guide.md`                                             |
+| Contribution rules or PR process                                                                  | `CONTRIBUTING.md` and this file                                                        |
+| Security-relevant change (auth, secrets, permissions)                                             | `SECURITY.md`, `website/docs/admin/security.md` and `website/docs/admin/deployment.md` |
 
 ## Release and deploy
 

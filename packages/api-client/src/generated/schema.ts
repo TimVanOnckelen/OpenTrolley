@@ -744,7 +744,7 @@ export interface paths {
          *     `duplicate: true`). Authorization and validation are re-checked per mutation: a viewer's
          *     mutation is returned as `rejected` with `insufficient_role`, never dropped. Rejections with
          *     `retryable: true` (for example `entity_not_found` when a dependent mutation was sent before
-         *     its create) are not recorded and may be resent unchanged. See `docs/sync-protocol.md`.
+         *     its create) are not recorded and may be resent unchanged. See `website/developers/sync-protocol.md`.
          */
         post: operations["syncPush"];
         delete?: never;
@@ -1271,7 +1271,7 @@ export interface paths {
         put?: never;
         /**
          * Download a versioned JSON backup (owner only)
-         * @description Streams the whole household as a single JSON attachment (never cached). Password hashes, sessions, invitation and recovery tokens, push registrations and secret settings are never included. OIDC subject mappings are included only with `includeOidcLinks`. With `passphrase` the file is an AES-256-GCM envelope (scrypt key derivation). The format is documented in docs/backup-format.md.
+         * @description Streams the whole household as a single JSON attachment (never cached). Password hashes, sessions, invitation and recovery tokens, push registrations and secret settings are never included. OIDC subject mappings are included only with `includeOidcLinks`. With `passphrase` the file is an AES-256-GCM envelope (scrypt key derivation). The format is documented in website/developers/backup-format.md.
          */
         post: operations["exportBackup"];
         delete?: never;
@@ -1565,7 +1565,7 @@ export interface components {
              */
             includeOidcLinks: boolean;
         };
-        /** @description Either a plain backup (`format` = `opentrolley-backup`: header fields, `checksum` and `data`) or an encrypted envelope (`format` = `opentrolley-backup-encrypted`). See docs/backup-format.md. */
+        /** @description Either a plain backup (`format` = `opentrolley-backup`: header fields, `checksum` and `data`) or an encrypted envelope (`format` = `opentrolley-backup-encrypted`). See website/developers/backup-format.md. */
         BackupFile: {
             /** @enum {string} */
             format: "opentrolley-backup" | "opentrolley-backup-encrypted";

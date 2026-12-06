@@ -38,6 +38,7 @@ const sidebars: SidebarsConfig = {
         "admin/upgrades",
         "admin/troubleshooting",
         "admin/hardening",
+        "admin/security",
       ],
     },
   ],

@@ -1,5 +1,5 @@
 /**
- * WebSocket hint client (docs/sync-protocol.md): authenticates with the
+ * WebSocket hint client (website/developers/sync-protocol.md): authenticates with the
  * same-origin session cookie, reconnects with exponential backoff and jitter,
  * keeps the connection alive with application pings and only ever signals
  * "something changed"; the sync engine pulls over REST.
