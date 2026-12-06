@@ -23,6 +23,22 @@ function renderList(locale: "en" | "nl" = "en") {
 }
 
 describe("ProgressiveItems", () => {
+  it("renders every row when showAll is set (reorder mode)", () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <ul>
+          <ProgressiveItems
+            showAll
+            items={items}
+            initial={20}
+            renderItem={(item) => <li key={item.id}>{item.id}</li>}
+          />
+        </ul>
+      </I18nProvider>,
+    );
+    expect(screen.getAllByRole("listitem")).toHaveLength(1000);
+  });
+
   it("renders only the first rows of a large list and loads more on request", async () => {
     renderList();
     // 20 rows plus the "show more" row.

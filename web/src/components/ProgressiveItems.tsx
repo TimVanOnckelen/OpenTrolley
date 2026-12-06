@@ -18,16 +18,19 @@ export function ProgressiveItems<T extends { id: string }>({
   renderItem,
   initial = INITIAL_ROWS,
   step = ROW_STEP,
+  showAll = false,
 }: {
   items: readonly T[];
   renderItem: (item: T, index: number) => ReactNode;
   initial?: number;
   step?: number;
+  /** Render every row (reorder mode: move/drag targets must exist in the DOM). */
+  showAll?: boolean;
 }) {
   const { t, formatNumber } = useI18n();
   const [shown, setShown] = useState(initial);
   const moreRef = useRef<HTMLLIElement>(null);
-  const remaining = items.length - shown;
+  const remaining = showAll ? 0 : items.length - shown;
 
   useEffect(() => {
     const el = moreRef.current;

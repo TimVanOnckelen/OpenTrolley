@@ -355,6 +355,7 @@ export function ListDetailPage() {
                   ) : null}
                   <ul className="plain items">
                     <ProgressiveItems
+                      showAll={canEdit && reorderMode}
                       items={section.items}
                       renderItem={(item) => (
                         <ItemRow
