@@ -14,6 +14,7 @@ import {
   redeemInvitationLocal,
   revokeInvitation,
 } from "./service.js";
+import { perUserLimit } from "../auth/limits.js";
 
 const createBody = z.object({
   role: z.enum(["admin", "editor", "viewer"]),
@@ -41,7 +42,7 @@ export async function invitationRoutes(app: FastifyInstance): Promise<void> {
 
   app.post(
     "/api/v1/invitations",
-    { preHandler: guard },
+    { preHandler: [guard, perUserLimit(app, "invite-create", 60)] },
     async (request, reply) => {
       const body = parseInput(createBody, request.body);
       const auth = request.auth!;

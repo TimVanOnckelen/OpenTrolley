@@ -34,9 +34,16 @@ export const redactPaths = [
   "clientSecret",
 ];
 
-/** Request URLs may carry OIDC `code`/`state` query values: log only the path. */
-function safeUrl(url: string | undefined): string | undefined {
-  return url?.split("?")[0];
+/** Our opaque tokens: `ots_`/`otr_` (sessions), `oti_` (invites), `otx_` (recovery)... */
+const TOKEN_IN_PATH = /\bot[a-z]{1,2}_[A-Za-z0-9_-]{16,}/g;
+
+/**
+ * Request URLs may carry OIDC `code`/`state` query values and, for the SPA
+ * deep links `/invite/<token>` and `/recover/<token>`, a secret in the path:
+ * log only the path, with any token-shaped segment masked.
+ */
+export function safeUrl(url: string | undefined): string | undefined {
+  return url?.split("?")[0]?.replace(TOKEN_IN_PATH, "[REDACTED]");
 }
 
 export function buildLoggerOptions(

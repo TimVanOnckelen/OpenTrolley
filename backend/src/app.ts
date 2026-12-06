@@ -33,6 +33,22 @@ import { prismaPlugin } from "./plugins/prisma.js";
 import { registerStatic } from "./plugins/static.js";
 import { resolveSessionSecret } from "./secrets.js";
 
+const PERMISSIONS_POLICY = [
+  "accelerometer",
+  "autoplay",
+  "camera",
+  "display-capture",
+  "geolocation",
+  "gyroscope",
+  "magnetometer",
+  "microphone",
+  "midi",
+  "payment",
+  "usb",
+]
+  .map((feature) => `${feature}=()`)
+  .join(", ");
+
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{8,64}$/;
 
 export type BuildAppOptions = {
@@ -43,6 +59,8 @@ export type BuildAppOptions = {
   logStream?: NodeJS.WritableStream;
   /** Tests inject fake Web Push / Expo senders here. */
   pushProviders?: PushProviders;
+  /** Tests enumerate every registered route (authorization matrix). */
+  onRoute?: (route: { method: string; url: string }) => void;
 };
 
 export async function buildApp({
@@ -50,6 +68,7 @@ export async function buildApp({
   logger,
   logStream,
   pushProviders,
+  onRoute,
 }: BuildAppOptions): Promise<FastifyInstance> {
   const hops = config.trustProxy;
   const loggerFlags = { clientIp: config.logClientIp };
@@ -78,6 +97,14 @@ export async function buildApp({
         : hops,
     bodyLimit: 1024 * 1024,
   });
+
+  if (onRoute) {
+    app.addHook("onRoute", (route) => {
+      for (const method of [route.method].flat()) {
+        onRoute({ method, url: route.url });
+      }
+    });
+  }
 
   app.decorate("config", config);
   app.decorate(
@@ -158,6 +185,12 @@ export async function buildApp({
       },
       seconds,
     );
+  });
+
+  // Nothing in the PWA or admin UI needs powerful browser features; deny them
+  // so an injected script or embedded frame cannot request them.
+  app.addHook("onSend", async (_request, reply) => {
+    reply.header("Permissions-Policy", PERMISSIONS_POLICY);
   });
 
   // API responses carry tokens and per-user data: never let browsers or

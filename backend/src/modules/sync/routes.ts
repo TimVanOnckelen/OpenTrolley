@@ -12,6 +12,7 @@ import { parseInput } from "../../http.js";
 import { requireAction } from "../auth/guards.js";
 import { actorOf } from "../common/core.js";
 import { pullChanges, pushMutations, snapshot } from "./service.js";
+import { perUserLimit } from "../auth/limits.js";
 
 const pullQuery = z.object({
   cursor: z.string().max(20).optional(),
@@ -24,11 +25,11 @@ const pullQuery = z.object({
 });
 
 export async function syncRoutes(app: FastifyInstance): Promise<void> {
-  const limit = { rateLimit: { max: 600, timeWindow: "1 minute" } };
+  const limit = perUserLimit(app, "sync", 600);
 
   app.post(
     "/api/v1/sync/push",
-    { preHandler: requireAction("sync.push"), config: limit },
+    { preHandler: [requireAction("sync.push"), limit] },
     async (request) => {
       const envelope = validatePushEnvelope(request.body);
       if (!envelope.ok)
@@ -53,7 +54,7 @@ export async function syncRoutes(app: FastifyInstance): Promise<void> {
 
   app.get(
     "/api/v1/sync/pull",
-    { preHandler: requireAction("sync.read"), config: limit },
+    { preHandler: [requireAction("sync.read"), limit] },
     async (request) => {
       const query = parseInput(pullQuery, request.query);
       const cursor = parseCursor(query.cursor);
@@ -85,7 +86,7 @@ export async function syncRoutes(app: FastifyInstance): Promise<void> {
 
   app.get(
     "/api/v1/sync/snapshot",
-    { preHandler: requireAction("sync.read"), config: limit },
+    { preHandler: [requireAction("sync.read"), limit] },
     async (request) => snapshot(app.prisma, actorOf(request).householdId),
   );
 }

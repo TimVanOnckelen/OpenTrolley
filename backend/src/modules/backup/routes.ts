@@ -9,6 +9,7 @@ import { requireAction } from "../auth/guards.js";
 import { rateLimitFor } from "../auth/routes.js";
 import { createBackupFile } from "./export.js";
 import { restoreBackup } from "./restore.js";
+import { perUserLimit } from "../auth/limits.js";
 
 const exportBody = z.object({
   /** Encrypt the download with AES-256-GCM (key from scrypt(passphrase)). */
@@ -39,7 +40,12 @@ export async function backupRoutes(app: FastifyInstance): Promise<void> {
   // passphrase never appears in a URL or access log; never a public file.
   app.post(
     "/api/v1/admin/backup/export",
-    { preHandler: requireAction("backup.export") },
+    {
+      preHandler: [
+        requireAction("backup.export"),
+        perUserLimit(app, "backup-export", 10),
+      ],
+    },
     async (request, reply) => {
       const body = parseInput(exportBody, request.body ?? {});
       const file = await createBackupFile(app.prisma, {

@@ -7,19 +7,19 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "generate": "prisma generate",
-    "prebuild": "prisma generate && npm run build -w @opentrolley/catalog -w @opentrolley/sync --silent",
+    "generate": "CHECKPOINT_DISABLE=1 prisma generate",
+    "prebuild": "CHECKPOINT_DISABLE=1 prisma generate && npm run build -w @opentrolley/catalog -w @opentrolley/sync --silent",
     "build": "tsc -p tsconfig.build.json",
-    "pretypecheck": "prisma generate && npm run build -w @opentrolley/catalog -w @opentrolley/sync --silent",
+    "pretypecheck": "CHECKPOINT_DISABLE=1 prisma generate && npm run build -w @opentrolley/catalog -w @opentrolley/sync --silent",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "start": "node dist/server.js",
     "dev": "tsc -p tsconfig.build.json && node dist/server.js",
     "backup": "node dist/cli.js backup",
     "restore": "node dist/cli.js restore",
-    "pretest": "prisma generate && npm run build -w @opentrolley/catalog -w @opentrolley/sync --silent",
+    "pretest": "CHECKPOINT_DISABLE=1 prisma generate && npm run build -w @opentrolley/catalog -w @opentrolley/sync --silent",
     "test": "vitest run --dir src",
-    "db:migrate:dev": "prisma migrate dev",
-    "db:migrate:deploy": "prisma migrate deploy"
+    "db:migrate:dev": "CHECKPOINT_DISABLE=1 prisma migrate dev",
+    "db:migrate:deploy": "CHECKPOINT_DISABLE=1 prisma migrate deploy"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

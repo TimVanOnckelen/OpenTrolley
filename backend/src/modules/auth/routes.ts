@@ -210,6 +210,30 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
+  // "Sign out everywhere": every session of the caller, current one included.
+  app.post(
+    "/api/v1/auth/logout-all",
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const result = await app.prisma.session.updateMany({
+        where: { userId: auth.user.id, revokedAt: null },
+        data: { revokedAt: new Date(), revokedReason: "logout_all" },
+      });
+      await removePushRegistrations(app.prisma, { userId: auth.user.id });
+      app.events.emit("access.changed", { userId: auth.user.id });
+      if (auth.via === "cookie") {
+        reply.clearCookie(sessionCookieName(app.config), {
+          path: "/",
+          httpOnly: true,
+          secure: app.config.cookieSecure,
+          sameSite: "lax",
+        });
+      }
+      return { revoked: result.count };
+    },
+  );
+
   app.get(
     "/api/v1/auth/session",
     { preHandler: requireAuth },

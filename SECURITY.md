@@ -14,6 +14,8 @@ Please report vulnerabilities privately through GitHub's [private vulnerability 
 
 We acknowledge reports as soon as possible and work with you on a coordinated fix and disclosure.
 
+Threat model, controls and the self-hoster hardening checklist: [docs/security.md](docs/security.md).
+
 ## Security practices for operators
 
 - Run OpenTrolley behind a TLS reverse proxy and set `PUBLIC_URL` and `TRUST_PROXY` correctly (`docs/deployment.md`).

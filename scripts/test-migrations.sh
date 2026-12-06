@@ -49,7 +49,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-prisma() { npx --no-install prisma "$@"; }
+prisma() { CHECKPOINT_DISABLE=1 npx --no-install prisma "$@"; }
 schema_current="backend/prisma/schema.prisma"
 
 for db in "$db_upgraded" "$db_fresh" "$db_restored"; do

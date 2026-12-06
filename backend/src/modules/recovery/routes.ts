@@ -12,6 +12,7 @@ import { canManageMember } from "../auth/policy.js";
 import { generateToken, hashToken } from "../auth/tokens.js";
 import { publicBaseUrl } from "../invitations/service.js";
 import { assertCanManage, loadMember } from "../members/service.js";
+import { perUserLimit } from "../auth/limits.js";
 
 const userParams = z.object({ userId: z.string().uuid() });
 const idParams = z.object({ id: z.string().uuid() });
@@ -62,7 +63,7 @@ export async function recoveryRoutes(app: FastifyInstance): Promise<void> {
 
   app.post(
     "/api/v1/members/:userId/recovery-links",
-    { preHandler: guard },
+    { preHandler: [guard, perUserLimit(app, "recovery-create", 30)] },
     async (request, reply) => {
       const { userId } = parseInput(userParams, request.params);
       const { expiresInHours } = parseInput(createBody, request.body);

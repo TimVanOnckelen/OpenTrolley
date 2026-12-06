@@ -27,6 +27,7 @@ import {
   updateItem,
 } from "./service.js";
 import { suggest } from "./suggestions.js";
+import { perUserLimit } from "../auth/limits.js";
 
 const MAX = new Prisma.Decimal(100000);
 
@@ -98,6 +99,12 @@ const favoriteBody = z.object({
 
 export async function itemRoutes(app: FastifyInstance): Promise<void> {
   const viewer = { preHandler: requireAction("list.read") };
+  const suggestionsGuard = {
+    preHandler: [
+      requireAction("list.read"),
+      perUserLimit(app, "suggestions", 240),
+    ],
+  };
   const favorite = { preHandler: requireAction("favorite.write") };
   const editor = { preHandler: requireAction("item.write") };
   const admin = { preHandler: requireAction("recents.clear") };
@@ -241,7 +248,7 @@ export async function itemRoutes(app: FastifyInstance): Promise<void> {
 
   // --- suggestions, favorites, recents --------------------------------------
 
-  app.get("/api/v1/suggestions", viewer, async (request) => {
+  app.get("/api/v1/suggestions", suggestionsGuard, async (request) => {
     const actor = actorOf(request);
     const query = parseInput(suggestionQuery, request.query);
     if (query.listId)

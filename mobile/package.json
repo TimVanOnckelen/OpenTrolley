@@ -5,15 +5,15 @@
   "description": "Expo iOS and Android application for OpenTrolley.",
   "main": "expo-router/entry",
   "scripts": {
-    "start": "expo start",
-    "ios": "expo start --ios",
-    "android": "expo start --android",
+    "start": "EXPO_NO_TELEMETRY=1 expo start",
+    "ios": "EXPO_NO_TELEMETRY=1 expo start --ios",
+    "android": "EXPO_NO_TELEMETRY=1 expo start --android",
     "build": "npm run check:native-deps && tsc --noEmit -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "check:native-deps": "node scripts/check-native-peer-deps.mjs",
-    "android:dev": "APP_VARIANT=development expo run:android",
-    "ios:dev": "APP_VARIANT=development expo run:ios"
+    "android:dev": "EXPO_NO_TELEMETRY=1 APP_VARIANT=development expo run:android",
+    "ios:dev": "EXPO_NO_TELEMETRY=1 APP_VARIANT=development expo run:ios"
   },
   "dependencies": {
     "@opentrolley/api-client": "*",

@@ -1,5 +1,5 @@
 import { Expo } from "expo-server-sdk";
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import { errors } from "../../errors.js";
@@ -14,6 +14,7 @@ import {
   updatePreferences,
 } from "./preferences.js";
 import { resolveVapid } from "./vapid.js";
+import { perUserLimit } from "../auth/limits.js";
 
 const base64url = z
   .string()
@@ -57,14 +58,7 @@ export async function notificationRoutes(app: FastifyInstance): Promise<void> {
     app.config.notifications.endpointAllowlist,
   );
   // Registration is cheap for clients but writes rows: keep it per-user bounded.
-  const registrationLimit = {
-    rateLimit: {
-      max: 30,
-      timeWindow: 60_000,
-      keyGenerator: (request: FastifyRequest) =>
-        `push-register:${request.auth?.user.id ?? request.ip}`,
-    },
-  };
+  const registrationLimit = perUserLimit(app, "push-register", 30);
 
   app.get(
     "/api/v1/notifications/preferences",
@@ -104,7 +98,7 @@ export async function notificationRoutes(app: FastifyInstance): Promise<void> {
 
   app.post(
     "/api/v1/push/web/subscriptions",
-    { preHandler: requireAuth, config: registrationLimit },
+    { preHandler: [requireAuth, registrationLimit] },
     async (request, reply) => {
       if (!app.config.notifications.enabled) throw notConfigured();
       const input = parseInput(webInput, request.body);
@@ -155,7 +149,7 @@ export async function notificationRoutes(app: FastifyInstance): Promise<void> {
 
   app.post(
     "/api/v1/push/expo/registrations",
-    { preHandler: requireAuth, config: registrationLimit },
+    { preHandler: [requireAuth, registrationLimit] },
     async (request, reply) => {
       if (!app.config.notifications.enabled) throw notConfigured();
       const input = parseInput(expoRegistrationInput, request.body);

@@ -20,6 +20,7 @@ import {
   listSettings,
   updateSettings,
 } from "../settings/service.js";
+import { perUserLimit } from "../auth/limits.js";
 
 const updateBody = z.object({
   householdName: z.string().trim().min(1).max(100).optional(),
@@ -184,7 +185,12 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
   app.post(
     "/api/v1/admin/jobs/:name/run",
-    { preHandler: requireAction("jobs.run") },
+    {
+      preHandler: [
+        requireAction("jobs.run"),
+        perUserLimit(app, "jobs-run", 20),
+      ],
+    },
     async (request) => {
       const { name } = parseInput(jobParams, request.params);
       if (!isJobName(name))
