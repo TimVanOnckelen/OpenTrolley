@@ -14,6 +14,7 @@ import {
   type PushableEntity,
   isRetryable,
 } from "./protocol.js";
+import { randomId } from "./id.js";
 
 export type OutboxEntry = {
   mutation: Mutation;
@@ -70,10 +71,7 @@ export type OutboxOptions = {
 export const DEFAULT_MAX_ATTEMPTS = 8;
 
 function defaultNewId(): string {
-  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
-  if (!c?.randomUUID)
-    throw new Error("crypto.randomUUID is unavailable; pass options.newId");
-  return c.randomUUID();
+  return randomId();
 }
 
 /** Transport used by `flush`; returns per-mutation results in request order. */

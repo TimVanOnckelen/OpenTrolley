@@ -2,6 +2,8 @@ import type { syncEn } from "./sync.en.js";
 
 /** Nederlandse teksten voor offline opslag, synchronisatiestatus en uitloggen. */
 export const syncNl: Record<keyof typeof syncEn, string> = {
+  "sync.openFailed":
+    "Dit apparaat kon de lokale opslag niet openen. Herlaad de pagina; blijft het gebeuren, controleer dan of de browser sitegegevens (IndexedDB) toestaat voor deze site.",
   "sync.label": "Synchronisatiestatus",
   "sync.offline": "Offline. Wijzigingen worden op dit apparaat bewaard.",
   "sync.offlinePending":

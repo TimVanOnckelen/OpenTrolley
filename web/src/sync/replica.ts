@@ -15,6 +15,7 @@ import {
   HybridClock,
   Outbox,
   compareRanked,
+  randomId,
   rankAtIndex,
   type EnqueueInput,
   type Mutation,
@@ -332,7 +333,7 @@ export class Replica {
   static async open(
     name: string,
     actor: Actor | null,
-    newId: () => string = () => crypto.randomUUID(),
+    newId: () => string = randomId,
   ): Promise<Replica> {
     const db = await LocalDb.open(name);
     const snapshot = await db.load();
