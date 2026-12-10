@@ -99,12 +99,20 @@ Lists and items work without a connection. The app never reads the network for l
 - **Isolation**: the engine, store and transport are bound to one `(profileId, baseUrl)`; construction throws if they disagree,
   and `SyncManager` closes the previous session (late responses are discarded) before opening the next. Credentials are only
   ever read from the active profile's token manager.
+- **Replica bound to its user**: a replica survives a session expiry (read-only, outbox kept), so another account can sign in
+  on top of it. The app records the signed-in user id at login, before syncing resumes, and the replica remembers its owner.
+  Before every cycle the engine compares them: on a mismatch it wipes the previous user's server data, hides their unsent
+  changes, refuses edits and sends nothing ("another account's unsent changes are on this device"). The new user can discard
+  those changes; if the original user signs in again instead, they are pushed. A cycle that was already in flight when the
+  session expired sends no further request (every block bumps an auth epoch that each request checks before it is sent), so
+  a request is never sent with the next account's token.
 - **UX**: rows show "Saving" or "Not saved"; a banner above data screens shows offline/pending, rejected changes (try again or
   dismiss), "refreshed from the server" after a resync, expired session (sign in) and revoked access. Signing out or removing
   a server with unsynced changes asks whether to sync first or discard.
 - Pure TypeScript logic is covered by Vitest with a real SQLite (`node:sqlite`) behind the same adapter interface
   (`src/core/sync/*.test.ts`): offline queue and flush, restart from disk, 410 resync, rejection, token expiry during push,
-  revoked access, profile-switch isolation and WebSocket reconnect.
+  revoked access, profile-switch isolation, another user signing in on a kept replica (also with a cycle in flight) and
+  WebSocket reconnect.
 
 ## Setup QR format
 
@@ -260,7 +268,7 @@ Both platforms:
 - Auth endpoints are typed locally until the OpenAPI contract and generated client include them; `apiVersion`/`version` in the health response are optional and should be added by the backend.
 - Colours live in `mobile/src/theme/tokens.ts` until `@opentrolley/design-tokens/native` is available.
 - Catalog cache and push registration reuse the namespaced storage interfaces and arrive in later issues.
-- Offline sync: signing in as a different user on a profile whose replica survived a session expiry would push the old user's queued changes under the new account (the replica is only deleted on explicit sign-out/removal). Retryable rejections that never succeed stay pending (they are visible in the pending count). The activity feed has no offline cache. The expo-sqlite/NetInfo/WebSocket glue (`src/platform/syncRuntime.ts`) is only verified on device (checklist above).
+- Offline sync: a replica created by a build without user binding (development builds before 1.0.0) has no owner; the first account that signs in on it becomes the owner, even if a different account queued its unsent changes. Retryable rejections that never succeed stay pending (they are visible in the pending count). The activity feed has no offline cache. The expo-sqlite/NetInfo/WebSocket glue (`src/platform/syncRuntime.ts`) is only verified on device (checklist above).
 - Item and list reordering uses move up/down buttons; long-press drag (needs `react-native-reanimated`) is not implemented.
 - Shopping mode and the list detail still poll the local replica (5 s / 15 s) in addition to WebSocket hints, which is cheap because it never hits the network.
 - OIDC sign-in on mobile is not part of this issue.
