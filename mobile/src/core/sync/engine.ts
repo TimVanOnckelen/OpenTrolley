@@ -97,6 +97,11 @@ export function assertSameBinding(a: ReplicaBinding, b: ReplicaBinding): void {
 }
 
 class StaleRun extends Error {}
+/**
+ * The engine was blocked (signed out, access revoked) after this cycle checked the user: the
+ * account behind the token may have changed, so nothing more may be sent in this cycle.
+ */
+class AuthChanged extends Error {}
 class Blocked extends Error {
   constructor(readonly reason: SyncBlock) {
     super(reason);
@@ -113,6 +118,9 @@ const EMPTY: ReadonlySet<string> = new Set();
 export class SyncEngine {
   private running = false;
   private generation = 0;
+  /** Bumped by every block: a cycle may only send while the epoch it checked the user in holds. */
+  private authEpoch = 0;
+  private cycleEpoch = 0;
   private cycle: Promise<boolean> | null = null;
   private again = false;
   private failures = 0;
@@ -318,6 +326,7 @@ export class SyncEngine {
   /** Stops syncing and refuses local edits until the user acts (also used by the socket). */
   block(reason: SyncBlock): void {
     this.blocked = reason;
+    this.authEpoch++;
     clearTimeout(this.retryTimer);
     this.retryAt = null;
     this.refreshStatus();
@@ -389,6 +398,8 @@ export class SyncEngine {
     this.syncing = true;
     this.refreshStatus();
     try {
+      // Captured before the user check, so a sign-out after it stops this cycle's sends.
+      this.cycleEpoch = this.authEpoch;
       if (this.deps.checkUser && !(await this.deps.checkUser())) {
         if (gen !== this.generation) throw new StaleRun();
         throw new Blocked("user_mismatch");
@@ -418,6 +429,9 @@ export class SyncEngine {
     assertSameBinding(this.deps.binding, this.deps.transport.binding);
     const attempt = async (): Promise<T> => {
       if (gen !== this.generation) throw new StaleRun();
+      // The token is read when the request is sent: never send under a different account
+      // than the one checkUser verified (a response to a request already sent is still applied).
+      if (this.cycleEpoch !== this.authEpoch) throw new AuthChanged();
       const result = await fn();
       if (gen !== this.generation) throw new StaleRun();
       return result;
@@ -489,6 +503,12 @@ export class SyncEngine {
 
   private handleFailure(err: unknown, gen: number): boolean {
     if (err instanceof StaleRun || gen !== this.generation) return false;
+    if (err instanceof AuthChanged) {
+      // Still blocked: signing in again resumes syncing. Already unblocked: start over at once,
+      // so the next cycle checks the (possibly different) user before anything is sent.
+      if (!this.blocked) this.scheduleRetry(0);
+      return false;
+    }
     if (err instanceof Blocked) {
       this.block(err.reason);
       return false;

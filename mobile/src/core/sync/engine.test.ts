@@ -515,6 +515,42 @@ describe("replica bound to its user", () => {
     expect(server.entities.get(l.id)?.data.name).toBe("Alice unsent");
     await back.close();
   });
+
+  it("stops a cycle that is in flight when the session expires and another user signs in", async () => {
+    const server = new FakeServer("https://a.example");
+    let user: string | null = "alice";
+    const s = await openSession({
+      server,
+      profileId: P1,
+      dbPath: join(dir, "u3.db"),
+      userId: () => user,
+    });
+    await settle(s);
+    // More than one push batch (50) of Alice's work is waiting (queued in the background).
+    s.setForeground(false);
+    for (let i = 0; i < 60; i++) await s.repo.createList(`Alice ${i}`);
+    let release!: () => void;
+    server.gate = new Promise<void>((r) => (release = r));
+    s.setForeground(true); // Alice verified; the first batch is held in flight
+    await vi.waitFor(() => expect(server.calls.push).toBe(1));
+    const cycle = s.engine.sync("test"); // joins the running cycle
+
+    // Alice's session expires; Bob signs in (the app records Bob, then unblocks the engine).
+    s.setAuthenticated(false);
+    user = "bob";
+    s.setAuthenticated(true);
+    release();
+    server.gate = null;
+    await cycle;
+    await vi.waitFor(() =>
+      expect(s.engine.getStatus().blocked).toBe("user_mismatch"),
+    );
+    // Only the batch sent while Alice was signed in reached the server; the rest waits for her.
+    expect(server.calls.push).toBe(1);
+    expect(server.received).toHaveLength(50);
+    expect(s.engine.unsyncedCount()).toBe(10);
+    await s.close();
+  });
 });
 
 describe("retry cap", () => {
